@@ -182,8 +182,6 @@ static void MDZSyncMacStatusItem(DetailViewControllerIphone *player);
 - (void)mdzSyncMacCommandChrome;
 - (void)mdzBindMacTransportActions;
 - (void)mdzMacOglOverlayTapped:(UITapGestureRecognizer *)gestureRecognizer;
-- (void)mdzMacShowCursor;
-- (void)mdzMacScheduleCursorHideIfNeeded;
 - (void)mdzRefreshMacBottomPanels;
 - (void)mdzReloadMacSubsongTable;
 - (void)mdzHighlightMacCurrentSubsong;
@@ -192,6 +190,14 @@ static void MDZSyncMacStatusItem(DetailViewControllerIphone *player);
 - (myTabBarController *)mdzTabBarController;
 - (void)mdzReloadPlaylistFavorites;
 @end
+
+#if TARGET_OS_MACCATALYST
+@interface DetailViewControllerIphone (MDZMacCursor)
+- (void)showCursor;
+- (void)showCursorAndCancelHideTimer;
+- (void)resetCursorHideTimer;
+@end
+#endif
 
 static void MDZStyleMacLoopInfButton(UIButton *btn, BOOL on);
 static void MDZStyleMacEqToggle(UIButton *btn, BOOL on);
@@ -1333,6 +1339,11 @@ static float movePinchScale,movePinchScaleOld,movePinchAngle;
     if ((scope==SETTINGS_ALL)||(scope==SETTINGS_GLOBAL)) {
         //reset idle timer to settings value
         [[UIApplication sharedApplication] setIdleTimerDisabled:settings[GLOB_NoScreenAutoLock].detail.mdz_boolswitch.switch_value];
+#if TARGET_OS_MACCATALYST
+        if (!settings[GLOB_AutoHideMouseCursor].detail.mdz_boolswitch.switch_value) {
+            [self showCursorAndCancelHideTimer];
+        }
+#endif
         
         [mplayer optGLOB_Panning:settings[GLOB_Panning].detail.mdz_boolswitch.switch_value];
         [mplayer optGLOB_PanningValue:settings[GLOB_PanningValue].detail.mdz_slider.slider_value];
@@ -7925,6 +7936,12 @@ void pm_perfTest() {
     radioView=nil;
     bShowRadio=false;
     
+#if TARGET_OS_MACCATALYST
+    mCursorHidden=NO;
+    mRootHoverGesture=nil;
+    [self setupCursorAutoHideMonitoring];
+#endif
+    
     //    [super viewDidLoad];
     END_PROFILE
     
@@ -7932,27 +7949,28 @@ void pm_perfTest() {
 
 #if TARGET_OS_MACCATALYST
 
-static BOOL sMDZCursorHidden = NO;
 #ifndef NSWindowStyleMaskFullScreen
 #define NSWindowStyleMaskFullScreen (1 << 14)
 #endif
 
-- (void)mdzMacShowCursor {
-    [self.mouseHideTimer invalidate];
-    self.mouseHideTimer = nil;
-    if (sMDZCursorHidden) {
-        [NSCursor unhide];
-        sMDZCursorHidden = NO;
-    }
+- (void)mouseDidMove:(UIGestureRecognizer *)gesture {
+    [self resetCursorHideTimer];
 }
 
-- (void)mdzMacScheduleCursorHideIfNeeded {
+// Show the cursor (NSCursor hide/unhide must stay balanced) and restart the idle timer.
+- (void)resetCursorHideTimer {
+    [self showCursor];
+    
     [self.mouseHideTimer invalidate];
     self.mouseHideTimer = nil;
+    
     if (pmenu_show || ![self isFullscreen]) {
-        [self mdzMacShowCursor];
         return;
     }
+    if (!settings[GLOB_AutoHideMouseCursor].detail.mdz_boolswitch.switch_value) {
+        return;
+    }
+    
     self.mouseHideTimer = [NSTimer scheduledTimerWithTimeInterval:2.0
                                                            target:self
                                                          selector:@selector(hideCursor)
@@ -7960,8 +7978,71 @@ static BOOL sMDZCursorHidden = NO;
                                                           repeats:NO];
 }
 
-- (void)mouseDidMove:(UIGestureRecognizer *)gesture {
-    [self mdzMacScheduleCursorHideIfNeeded];
+- (void)showCursor {
+    if (mCursorHidden) {
+        [NSCursor unhide];
+        mCursorHidden = NO;
+    }
+}
+
+// Pointer left the window (or the app lost focus): show it and do not arm a new timer,
+// otherwise it would hide again while no more mouse events will reach us.
+- (void)showCursorAndCancelHideTimer {
+    [self.mouseHideTimer invalidate];
+    self.mouseHideTimer = nil;
+    [self showCursor];
+}
+
+// Pointer left the root view. On Catalyst the root view fills the window, so ending this
+// hover means the pointer left the Modizer window. The m_oglView gesture recognizers do
+// not cover that case, so without this the cursor would stay hidden.
+- (void)rootHoverGesture:(UIHoverGestureRecognizer *)gestureRecognizer {
+    if (gestureRecognizer.state==UIGestureRecognizerStateBegan ||
+        gestureRecognizer.state==UIGestureRecognizerStateChanged) {
+        [self resetCursorHideTimer];
+    } else {
+        [self showCursorAndCancelHideTimer];
+    }
+}
+
+// NSEvent global/local monitors are not available on Mac Catalyst; UIKit only:
+// - hover on the root view (leaving the window)
+// - window / scene / app resign-focus notifications
+- (void)setupCursorAutoHideMonitoring {
+    if (mRootHoverGesture) return;
+    
+    mRootHoverGesture = [[UIHoverGestureRecognizer alloc] initWithTarget:self
+                                                                  action:@selector(rootHoverGesture:)];
+    mRootHoverGesture.delegate = self;
+    [self.view addGestureRecognizer:mRootHoverGesture];
+    
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserver:self selector:@selector(showCursorAndCancelHideTimer)
+               name:UIWindowDidResignKeyNotification object:nil];
+    [nc addObserver:self selector:@selector(showCursorAndCancelHideTimer)
+               name:UIApplicationWillResignActiveNotification object:nil];
+    [nc addObserver:self selector:@selector(showCursorAndCancelHideTimer)
+               name:UIApplicationDidEnterBackgroundNotification object:nil];
+    if (@available(iOS 13.0, *)) {
+        [nc addObserver:self selector:@selector(showCursorAndCancelHideTimer)
+                   name:UISceneWillDeactivateNotification object:nil];
+    }
+}
+
+- (void)teardownCursorAutoHideMonitoring {
+    if (mRootHoverGesture) {
+        [self.view removeGestureRecognizer:mRootHoverGesture];
+        mRootHoverGesture = nil;
+    }
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc removeObserver:self name:UIWindowDidResignKeyNotification object:nil];
+    [nc removeObserver:self name:UIApplicationWillResignActiveNotification object:nil];
+    [nc removeObserver:self name:UIApplicationDidEnterBackgroundNotification object:nil];
+    if (@available(iOS 13.0, *)) {
+        [nc removeObserver:self name:UISceneWillDeactivateNotification object:nil];
+    }
+    
+    [self showCursorAndCancelHideTimer];
 }
 
 
@@ -7988,16 +8069,23 @@ static BOOL sMDZCursorHidden = NO;
 }
 
 - (void)hideCursor {
-    if (sMDZCursorHidden || pmenu_show || ![self isFullscreen]) {
-        return;
-    }
+    self.mouseHideTimer = nil;
+    if (mCursorHidden) return;
+    if (pmenu_show || ![self isFullscreen]) return;
+    
+    if (!settings[GLOB_AutoHideMouseCursor].detail.mdz_boolswitch.switch_value) return;
+    
     [NSCursor hide];
-    sMDZCursorHidden = YES;
+    mCursorHidden = YES;
 }
 
 #endif
 
 - (void)dealloc {
+#if TARGET_OS_MACCATALYST
+    [self teardownCursorAutoHideMonitoring];
+#endif
+    
     [waitingView removeFromSuperview];
     //[waitingView release];
     
@@ -8752,13 +8840,13 @@ void updateSettingsSelectedSlot() {
         }
         [self checkGLViewCanDisplay];
 #if TARGET_OS_MACCATALYST
-        [self mdzMacShowCursor];
+        [self resetCursorHideTimer];
 #endif
         return;
     }
     mOglView1Tap = 1;
 #if TARGET_OS_MACCATALYST
-    [self mdzMacShowCursor];
+    [self resetCursorHideTimer];
 #endif
 }
 
@@ -8841,7 +8929,7 @@ void updateSettingsSelectedSlot() {
     }
     
 #if TARGET_OS_MACCATALYST
-    [self mdzMacScheduleCursorHideIfNeeded];
+    [self resetCursorHideTimer];
 #endif
 }
 
@@ -8868,7 +8956,12 @@ void updateSettingsSelectedSlot() {
     }
     
 #if TARGET_OS_MACCATALYST
-    [self mdzMacScheduleCursorHideIfNeeded];
+    if (gestureRecognizer.state==UIGestureRecognizerStateBegan ||
+        gestureRecognizer.state==UIGestureRecognizerStateChanged) {
+        [self resetCursorHideTimer];
+    } else {
+        [self showCursorAndCancelHideTimer];
+    }
 #endif
 }
 

@@ -86,11 +86,13 @@ Other main libs & frameworks:
 
 ## Star History
 
+## Star History
+
 <a href="https://www.star-history.com/?repos=yoyofr%2Fmodizer&type=date&legend=top-left">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=yoyofr/modizer&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=yoyofr/modizer&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=yoyofr/modizer&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=yoyofr/modizer&type=date&theme=dark&legend=top-left&sealed_token=46fAtOwJ5xhvKcijYjYpQVMSESWxFhX70SrJ6X66Ggi2-U-HkA1XVYaygt4ml0IZvCMI0qOHd7rb32biT0iM0N2ykTV41ihsJOk4EmaZhD7Mao0l0buRaZ2AlP3QYG2pWj4nG15uc5nylyA-LZtYJqbXRPhX8m8LcZA3Go-aPBLmV_yvluRTgzgHEVzp" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=yoyofr/modizer&type=date&legend=top-left&sealed_token=46fAtOwJ5xhvKcijYjYpQVMSESWxFhX70SrJ6X66Ggi2-U-HkA1XVYaygt4ml0IZvCMI0qOHd7rb32biT0iM0N2ykTV41ihsJOk4EmaZhD7Mao0l0buRaZ2AlP3QYG2pWj4nG15uc5nylyA-LZtYJqbXRPhX8m8LcZA3Go-aPBLmV_yvluRTgzgHEVzp" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=yoyofr/modizer&type=date&legend=top-left&sealed_token=46fAtOwJ5xhvKcijYjYpQVMSESWxFhX70SrJ6X66Ggi2-U-HkA1XVYaygt4ml0IZvCMI0qOHd7rb32biT0iM0N2ykTV41ihsJOk4EmaZhD7Mao0l0buRaZ2AlP3QYG2pWj4nG15uc5nylyA-LZtYJqbXRPhX8m8LcZA3Go-aPBLmV_yvluRTgzgHEVzp" />
  </picture>
 </a>
 
@@ -100,13 +102,13 @@ Other main libs & frameworks:
 ```
 [ LANGUAGES BREAKDOWN ]
 
-C            --> 3,661,245 lines
-C++          --> 2,340,608 lines
-Objective-C++ --> 98,415 lines
+C            --> 3,687,168 lines
+C++          --> 2,378,167 lines
+Objective-C++ --> 98,577 lines
 Objective-C  --> 51,933 lines
-GLSL         --> 1,833 lines
-Others       --> 4,467,679 lines
+GLSL         --> 1,888 lines
+Others       --> 4,651,136 lines
 
-[ TOTAL LINES OF CODE: 10,621,713 ]
+[ TOTAL LINES OF CODE: 10,868,869 ]
 ```
 <!-- LANGUAGES BREAKDOWN END -->
