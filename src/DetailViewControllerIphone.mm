@@ -173,6 +173,8 @@ static void MDZSyncMacStatusItem(DetailViewControllerIphone *player);
 
 @interface DetailViewControllerIphone (MDZMacLayout)
 - (void)mdzApplyDesktopLayoutMetrics;
+- (void)mdzPinMacPlayerHostViews;
+- (void)mdzLayoutMacPlayerForCurrentBounds;
 - (void)mdzLayoutMacActionRow;
 - (void)mdzLayoutMacTransportBar;
 - (void)mdzInstallMacPlayerLayoutIfNeeded;
@@ -5275,13 +5277,27 @@ static void MDZLayoutCoverArt(UIView *coverView, UIView *gifView, CGRect contain
             CGFloat btnStep = is_macOS ? MDZ_MAC_BUTTON_STEP : 36.0;
             CGFloat infoSide = is_macOS ? MDZ_MAC_INFO_BUTTON_SIDE : 36.0;
             CGFloat contentW = mDevice_ww-safe_left-safe_right;
+            if (is_macOS) {
+                CGFloat hostW = CGRectGetWidth(self.view.bounds);
+                if (hostW >= 8.0) {
+                    contentW = hostW;
+                }
+            }
             
             if (is_macOS||is_iPad) {
-                mainView.frame = CGRectMake(safe_left, 0, contentW, mDevice_hh-yofs);
                 if (is_macOS) {
+                    CGRect host = self.view.bounds;
+                    if (host.size.width < 8.0 || host.size.height < 8.0) {
+                        host = CGRectMake(0, 0, mDevice_ww, MAX(80.0, mDevice_hh - yofs));
+                    }
+                    mainView.translatesAutoresizingMaskIntoConstraints = YES;
+                    mainView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                    mainView.frame = host;
                     [self mdzInstallMacPlayerLayoutIfNeeded];
                     if (macPlayerLayout) {
-                        macPlayerLayout.frame = CGRectMake(0, 0, contentW, MAX(80.0, mDevice_hh-yofs));
+                        macPlayerLayout.translatesAutoresizingMaskIntoConstraints = YES;
+                        macPlayerLayout.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                        macPlayerLayout.frame = mainView.bounds;
                         commandViewU.hidden = YES;
                         commandViewU.userInteractionEnabled = NO;
                         [macPlayerLayout setNeedsLayout];
@@ -5293,6 +5309,7 @@ static void MDZLayoutCoverArt(UIView *coverView, UIView *gifView, CGRect contain
                         oglButton.frame = m_oglView.frame;
                     }
                 } else {
+                    mainView.frame = CGRectMake(safe_left, 0, contentW, mDevice_hh-yofs);
                     m_oglView.frame = CGRectMake(0, chromeTop, contentW, MAX(80.0, mDevice_hh-yofs-chromeTop-chromeBar-actionRowH-safe_bottom));
                     oglButton.frame = m_oglView.frame;
                 }
@@ -5587,6 +5604,9 @@ static void MDZApplySquareTransportStyle(UIButton *btn, UIImage *image) {
     if (!macPlayerLayout) {
         return;
     }
+    macPlayerLayout.translatesAutoresizingMaskIntoConstraints = YES;
+    macPlayerLayout.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    macPlayerLayout.frame = mainView.bounds;
     [mainView addSubview:macPlayerLayout];
     [macPlayerLayout prepareForRuntime];
     self.macBottomRow = macPlayerLayout.bottomRow;
@@ -7138,12 +7158,62 @@ void pm_perfTest() {
     }
     CGSize size = self.view.bounds.size;
     if (size.width < 8 || size.height < 8) {
-        UIWindow *win = [self getWindow];
-        size = win.bounds.size;
+        UIView *host = self.view.superview;
+        if (host && host.bounds.size.width >= 8 && host.bounds.size.height >= 8) {
+            size = host.bounds.size;
+        } else {
+            UIWindow *win = [self getWindow];
+            size = win.bounds.size;
+        }
     }
     mDevice_ww = size.width;
     mDevice_hh = size.height;
     orientationHV = UIInterfaceOrientationPortrait;
+}
+
+- (void)mdzPinMacPlayerHostViews {
+    if (!is_macOS) {
+        return;
+    }
+    self.view.translatesAutoresizingMaskIntoConstraints = YES;
+    self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    UIView *parent = self.view.superview;
+    if (parent && parent.bounds.size.width >= 8.0 && parent.bounds.size.height >= 8.0) {
+        CGRect target = parent.bounds;
+        if (fabs(CGRectGetWidth(self.view.frame) - CGRectGetWidth(target)) > 1.0 ||
+            fabs(CGRectGetHeight(self.view.frame) - CGRectGetHeight(target)) > 1.0 ||
+            fabs(CGRectGetMinX(self.view.frame) - CGRectGetMinX(target)) > 1.0 ||
+            fabs(CGRectGetMinY(self.view.frame) - CGRectGetMinY(target)) > 1.0) {
+            self.view.frame = target;
+        }
+    }
+    if (self.navigationController.view) {
+        self.navigationController.view.translatesAutoresizingMaskIntoConstraints = YES;
+        self.navigationController.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    }
+    if (mainView) {
+        mainView.translatesAutoresizingMaskIntoConstraints = YES;
+        mainView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    }
+    if (macPlayerLayout) {
+        macPlayerLayout.translatesAutoresizingMaskIntoConstraints = YES;
+        macPlayerLayout.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    }
+}
+
+- (void)mdzLayoutMacPlayerForCurrentBounds {
+    if (!is_macOS) {
+        return;
+    }
+    static BOOL layingOut = NO;
+    if (layingOut) {
+        return;
+    }
+    layingOut = YES;
+    [self mdzPinMacPlayerHostViews];
+    [self mdzApplyDesktopLayoutMetrics];
+    [self mdzUpdateUI:UIInterfaceOrientationPortrait];
+    layingOut = NO;
 }
 
 - (myTabBarController *)mdzTabBarController {
@@ -7287,6 +7357,17 @@ void pm_perfTest() {
     }
     if (is_macOS) {
         [self mdzApplyDesktopLayoutMetrics];
+        self.view.translatesAutoresizingMaskIntoConstraints = YES;
+        self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.view.backgroundColor = [UIColor blackColor];
+        if (mainView) {
+            mainView.translatesAutoresizingMaskIntoConstraints = YES;
+            mainView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        }
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(mdzLayoutMacPlayerForCurrentBounds)
+                                                     name:MDZMacWindowDidResizeNotification
+                                                   object:nil];
     }
     [[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(orientationDidChange:) name:UIDeviceOrientationDidChangeNotification object:nil];
     
@@ -7944,6 +8025,8 @@ static BOOL sMDZCursorHidden = NO;
     
     
     PMenu::playerMenuShutdown();
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:MDZMacWindowDidResizeNotification object:nil];
     
     //[super dealloc];
 }
@@ -8005,17 +8088,16 @@ static BOOL sMDZCursorHidden = NO;
     safe_left = self.view.safeAreaInsets.left;
     safe_right = self.view.safeAreaInsets.right;
     
-    //    if (safe_bottom>0) safe_bottom+=20;
-    
-    UIWindow *win;//=[UIApplication sharedApplication].keyWindow;
+    UIWindow *win;
     win=[self getWindow];
     
-    // Update device dimensions and orientation based on current view bounds
-    // This ensures we always have the correct dimensions when layout is triggered
     if (is_macOS) {
         [self mdzApplyDesktopLayoutMetrics];
-    } else {
-    CGSize viewSize = win.bounds.size;// self.view.bounds.size;
+        [super viewWillLayoutSubviews];
+        return;
+    }
+
+    CGSize viewSize = win.bounds.size;
     if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPad) {
         if (viewSize.height>viewSize.width) {
             mDevice_hh=viewSize.height+(!deactivateFStemp && settings[GLOB_FXFullscreen].detail.mdz_boolswitch.switch_value?0:68);
@@ -8027,7 +8109,6 @@ static BOOL sMDZCursorHidden = NO;
             orientationHV=UIInterfaceOrientationLandscapeLeft;
         }
     } else {
-        // iPhone
         if (viewSize.height>viewSize.width) {
             mDevice_hh=viewSize.height;
             mDevice_ww=viewSize.width;
@@ -8038,35 +8119,24 @@ static BOOL sMDZCursorHidden = NO;
             orientationHV=UIInterfaceOrientationLandscapeLeft;
         }
     }
-    }
     
     [self mdzUpdateUI:(UIInterfaceOrientation)orientationHV];
     
     shouldUpdateCoverTexture=1;
     
-    //AppDelegate_Phone *app_delegate=(AppDelegate_Phone *)[[UIApplication sharedApplication] delegate];
-    //CGRect frame = [[app_delegate modizerWin] frame];
-    
     [super viewWillLayoutSubviews];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (is_macOS) {
+        [self mdzLayoutMacPlayerForCurrentBounds];
+    }
+}
+
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
-    //    if (mOglViewIsHidden==NO) {
-    //        //YOYOFR HACK to remove one day (maybe after switch to Metal ?)
-    //        //on macos, when switching to full screen size, a lag appears if opengl view is displayed
-    //        //so remove it for 1s
-    //        mOglViewIsHidden=YES;
-    //        [self checkGLViewCanDisplay];
-    //
-    //        NSTimeInterval delayInSeconds = 0.1;
-    //        dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delayInSeconds * NSEC_PER_SEC));
-    //        dispatch_after(popTime, dispatch_get_main_queue(), ^(void){
-    //            mOglViewIsHidden=NO;
-    //            [self checkGLViewCanDisplay];
-    //        });
-    //    }
-    
-    
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+
     labelContainer.frame=CGRectMake(0,0,size.width-128,40);
     if (labelArtist.text && [labelArtist.text length]) {
         labelModuleName.frame=CGRectMake(0,0,size.width-128,22);
@@ -8083,6 +8153,13 @@ static BOOL sMDZCursorHidden = NO;
         mDevice_ww = size.width;
         mDevice_hh = size.height;
         orientationHV = UIInterfaceOrientationPortrait;
+        [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+            [self mdzLayoutMacPlayerForCurrentBounds];
+        } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+            [self mdzLayoutMacPlayerForCurrentBounds];
+            shouldUpdateCoverTexture=1;
+        }];
+        return;
     } else if ([[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPad) {
         if (size.height>size.width) {
             mDevice_hh=size.height+(!deactivateFStemp && settings[GLOB_FXFullscreen].detail.mdz_boolswitch.switch_value?0:68);
@@ -8201,7 +8278,7 @@ static BOOL sMDZCursorHidden = NO;
         //if (mScaleFactor>=2) mDeviceType=2;
     }
     if (is_macOS) {
-        [self mdzApplyDesktopLayoutMetrics];
+        [self mdzLayoutMacPlayerForCurrentBounds];
     }
     
     // Use self.view.safeAreaInsets for more reliable results, especially on iOS 15
@@ -8558,6 +8635,9 @@ static BOOL sMDZCursorHidden = NO;
 
     //
     [super viewDidAppear:animated];
+    if (is_macOS) {
+        [self mdzLayoutMacPlayerForCurrentBounds];
+    }
 }
 
 void updateSettingsSelectedSlot() {

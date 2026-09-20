@@ -1626,11 +1626,14 @@ static BOOL sMDZMacBrowseDidRestore = NO;
     dispatch_async(dispatch_get_main_queue(), ^{
         [self mdzHideSystemTabOverlays];
         [self mdzRestoreMacBrowseStateIfNeeded];
+        [detailViewControllerIphone mdzLayoutMacPlayerForCurrentBounds];
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self mdzHideSystemTabOverlays];
+        [detailViewControllerIphone mdzLayoutMacPlayerForCurrentBounds];
     });
     [detailViewControllerIphone.view setNeedsLayout];
+    [detailViewControllerIphone mdzLayoutMacPlayerForCurrentBounds];
 
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{

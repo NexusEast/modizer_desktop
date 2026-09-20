@@ -106,6 +106,7 @@ extern void *LoadingProgressObserverContext;
 #define MDZMacStatusItemCommandPlayPause @"playPause"
 #define MDZMacStatusItemCommandPrev @"prev"
 #define MDZMacStatusItemCommandNext @"next"
+#define MDZMacWindowDidResizeNotification @"MDZMacWindowDidResizeNotification"
 
 static inline BOOL MDZIsMacDesktop(void) {
 #if TARGET_OS_MACCATALYST

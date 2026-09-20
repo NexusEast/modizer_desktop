@@ -264,6 +264,7 @@ enum {
 
 -(void) enterBackground;
 -(void) enterForeground;
+-(void)mdzLayoutMacPlayerForCurrentBounds;
 
 
 - (IBAction)sliderProgressValueChanged:(id)sender;

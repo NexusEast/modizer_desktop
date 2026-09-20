@@ -152,6 +152,7 @@ static BOOL MDZIsAppWindow(NSWindow *window) {
 + (void)enableAlwaysOnTop;
 + (void)disableAlwaysOnTop;
 + (void)applyDesktopWindowGeometry;
++ (void)installLiveResizeHookIfNeeded;
 + (void)installNowPlayingStatusItem;
 + (void)updateNowPlaying:(NSDictionary *)info;
 @end
@@ -201,15 +202,47 @@ static ModizerMacWindowManager *sAgent;
     [self setAlwaysOnTop:NO];
 }
 
++ (void)installLiveResizeHookIfNeeded {
+    static BOOL hooked = NO;
+    if (hooked) {
+        return;
+    }
+    hooked = YES;
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    void (^note)(NSNotification *) = ^(NSNotification *notification) {
+        NSWindow *window = notification.object;
+        if (!MDZIsAppWindow(window)) {
+            return;
+        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:MDZMacWindowDidResizeNotification
+                                                            object:nil];
+    };
+    [nc addObserverForName:NSWindowDidResizeNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:note];
+    [nc addObserverForName:NSWindowDidEndLiveResizeNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:note];
+}
+
 + (void)applyDesktopWindowGeometry {
-    NSSize content = NSMakeSize(MODIZER_MAC_WIDTH_DEFAULT, MODIZER_MAC_HEIGHT_DEFAULT);
     NSSize minSize = NSMakeSize(MODIZER_MACM1_WIDTH_MIN, MODIZER_MACM1_HEIGHT_MIN);
+    NSSize defaultSize = NSMakeSize(MODIZER_MAC_WIDTH_DEFAULT, MODIZER_MAC_HEIGHT_DEFAULT);
+    [self installLiveResizeHookIfNeeded];
     for (NSWindow *window in [NSApp windows]) {
         if (!MDZIsAppWindow(window)) {
             continue;
         }
         [window setContentMinSize:minSize];
-        [window setContentSize:content];
+        NSSize current = window.contentView.bounds.size;
+        // Only bump tiny first-launch / storyboard sizes. Never overwrite a restored window.
+        if (current.width > 1.0 && current.height > 1.0 &&
+            (current.width < minSize.width || current.height < minSize.height)) {
+            [window setContentSize:NSMakeSize(MAX(current.width, defaultSize.width),
+                                              MAX(current.height, defaultSize.height))];
+        }
     }
 }
 

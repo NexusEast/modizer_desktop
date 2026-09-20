@@ -25,8 +25,21 @@ extern BOOL nvdsp_EQ;
     return nil;
 }
 
+static void MDZEnableAutoresizingTree(UIView *view) {
+    if (!view) {
+        return;
+    }
+    view.translatesAutoresizingMaskIntoConstraints = YES;
+    for (UIView *sub in view.subviews) {
+        MDZEnableAutoresizingTree(sub);
+    }
+}
+
 - (void)awakeFromNib {
     [super awakeFromNib];
+    MDZEnableAutoresizingTree(self);
+    self.translatesAutoresizingMaskIntoConstraints = YES;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self mdzRoundPanel:self.subsongPanel];
     [self mdzRoundPanel:self.voicesPanel];
     [self mdzRoundPanel:self.eqPanel];
@@ -35,6 +48,9 @@ extern BOOL nvdsp_EQ;
 }
 
 - (void)prepareForRuntime {
+    MDZEnableAutoresizingTree(self);
+    self.translatesAutoresizingMaskIntoConstraints = YES;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.ibGuideLabel.hidden = YES;
     self.visualizerPlaceholder.hidden = YES;
     self.eqApplySwitch.hidden = YES;

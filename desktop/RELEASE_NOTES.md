@@ -1,10 +1,9 @@
-Mac desktop update on top of 4.6.3 (Mac Catalyst, Apple Silicon).
+Mac desktop update on top of 4.6.4 (Mac Catalyst, Apple Silicon).
 
 ## Fixes
-- Creating playlists works again (the user database was an empty SQLite file with no tables)
-- The heart button now saves to Favorites
-- Playlist names show correctly in Add to Playlist (including Chinese names)
-- The sidebar back button appears immediately on Favorites and other pages without a search bar
+- The player pane fills the window instead of leaving black bars around the chrome
+- Resizing the window reflows the player instead of squashing the UI
+- Closing and reopening keeps the last window size instead of resetting to a default size
 
 ## Requirements
 - Apple Silicon Mac (arm64)

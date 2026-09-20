@@ -353,11 +353,11 @@
         <scene sceneID="3qr-Dj-IRZ">
             <objects>
                 <viewController title="File" modalTransitionStyle="flipHorizontal" id="MWm-br-vsJ" userLabel="Player Controller" customClass="DetailViewControllerIphone" sceneMemberID="viewController">
-                    <view key="view" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="XGt-lY-Lxe" userLabel="PlayerView">
+                    <view key="view" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" id="XGt-lY-Lxe" userLabel="PlayerView">
                         <rect key="frame" x="0.0" y="0.0" width="393" height="563"/>
-                        <autoresizingMask key="autoresizingMask"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <view clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ouT-6C-btl" userLabel="main view">
+                            <view clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" fixedFrame="YES" id="ouT-6C-btl" userLabel="main view">
                                 <rect key="frame" x="0.0" y="0.0" width="320" height="460"/>
                                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                 <subviews>

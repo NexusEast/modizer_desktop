@@ -71,6 +71,7 @@ bool mdz_macos_AOTplugin=false;
         if (macWindowManager && [macWindowManager respondsToSelector:NSSelectorFromString(@"installNowPlayingStatusItem")]) {
             [macWindowManager performSelector:NSSelectorFromString(@"installNowPlayingStatusItem")];
         }
+        [self.detailViewControlleriPhone mdzLayoutMacPlayerForCurrentBounds];
     });
 #endif
     
@@ -288,6 +289,13 @@ bool mdz_macos_AOTplugin=false;
     if (tabBarController && tabBarController.cpMngt) {
         [tabBarController.cpMngt refreshMPItems];
     }
+#if TARGET_OS_MACCATALYST
+    Class macWindowManager = NSClassFromString(@"ModizerMacWindowManager");
+    if (macWindowManager && [macWindowManager respondsToSelector:NSSelectorFromString(@"applyDesktopWindowGeometry")]) {
+        [macWindowManager performSelector:NSSelectorFromString(@"applyDesktopWindowGeometry")];
+    }
+    [self.detailViewControlleriPhone mdzLayoutMacPlayerForCurrentBounds];
+#endif
 }
 
 - (void)sceneWillResignActive:(UIScene *)scene {
@@ -321,6 +329,15 @@ bool mdz_macos_AOTplugin=false;
     
     [downloadVC refreshDownloadCountBadge];
 }
+
+#if TARGET_OS_MACCATALYST
+- (void)windowScene:(UIWindowScene *)windowScene
+didUpdateCoordinateSpace:(id<UICoordinateSpace>)previousCoordinateSpace
+interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation
+traitCollection:(UITraitCollection *)previousTraitCollection {
+    [self.detailViewControlleriPhone mdzLayoutMacPlayerForCurrentBounds];
+}
+#endif
 
 - (void)cleanupTempData {
     NSArray* temp = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:NSTemporaryDirectory() error:NULL];
