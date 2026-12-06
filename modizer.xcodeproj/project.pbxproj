@@ -1239,6 +1239,8 @@
 		CC6CBDF317DBE3A8006DCBC7 /* EQViewController.mm in Sources */ = {isa = PBXBuildFile; fileRef = CC6CBDF217DBE3A8006DCBC7 /* EQViewController.mm */; };
 		A8E91B01001A4C4A00000004 /* MacPlayerLayout.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8E91B01001A4C4A00000002 /* MacPlayerLayout.mm */; };
 		A8E91B01001A4C4A00000005 /* MacPlayerLayout.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8E91B01001A4C4A00000002 /* MacPlayerLayout.mm */; };
+		A8E91D01001A4C4A00000003 /* MDZWavExportPanel.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8E91D01001A4C4A00000002 /* MDZWavExportPanel.mm */; };
+		A8E91D01001A4C4A00000004 /* MDZWavExportPanel.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8E91D01001A4C4A00000002 /* MDZWavExportPanel.mm */; };
 		A8E91B01001A4C4A00000006 /* MacPlayerLayout.xib in Resources */ = {isa = PBXBuildFile; fileRef = A8E91B01001A4C4A00000003 /* MacPlayerLayout.xib */; };
 		A8E91B01001A4C4A00000007 /* MacPlayerLayout.xib in Resources */ = {isa = PBXBuildFile; fileRef = A8E91B01001A4C4A00000003 /* MacPlayerLayout.xib */; };
 		A8E91B01001A4C4A00000013 /* MacSidebarLayout.mm in Sources */ = {isa = PBXBuildFile; fileRef = A8E91B01001A4C4A00000011 /* MacSidebarLayout.mm */; };
@@ -4402,6 +4404,8 @@
 		CC6CBDEE17DBE380006DCBC7 /* EQViewController.xib */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.xib; path = EQViewController.xib; sourceTree = "<group>"; };
 		A8E91B01001A4C4A00000001 /* MacPlayerLayout.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MacPlayerLayout.h; sourceTree = "<group>"; };
 		A8E91B01001A4C4A00000002 /* MacPlayerLayout.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = MacPlayerLayout.mm; sourceTree = "<group>"; };
+		A8E91D01001A4C4A00000001 /* MDZWavExportPanel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MDZWavExportPanel.h; sourceTree = "<group>"; };
+		A8E91D01001A4C4A00000002 /* MDZWavExportPanel.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = MDZWavExportPanel.mm; sourceTree = "<group>"; };
 		A8E91B01001A4C4A00000003 /* MacPlayerLayout.xib */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.xib; path = MacPlayerLayout.xib; sourceTree = "<group>"; };
 		A8E91B01001A4C4A00000010 /* MacSidebarLayout.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MacSidebarLayout.h; sourceTree = "<group>"; };
 		A8E91B01001A4C4A00000011 /* MacSidebarLayout.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = MacSidebarLayout.mm; sourceTree = "<group>"; };
@@ -6364,6 +6368,8 @@
 				CCB8D96C17F5F1E4008E6A45 /* MDZUIImageView.m */,
 				A8E91B01001A4C4A00000001 /* MacPlayerLayout.h */,
 				A8E91B01001A4C4A00000002 /* MacPlayerLayout.mm */,
+				A8E91D01001A4C4A00000001 /* MDZWavExportPanel.h */,
+				A8E91D01001A4C4A00000002 /* MDZWavExportPanel.mm */,
 				A8E91B01001A4C4A00000010 /* MacSidebarLayout.h */,
 				A8E91B01001A4C4A00000011 /* MacSidebarLayout.mm */,
 				59A65C6B2624D40000BC99D1 /* MiniPlayerVC.h */,
@@ -10248,6 +10254,7 @@
 				CCE8D74A2B8D68FD0076D8C0 /* AnimatedLaunchVC.mm in Sources */,
 				CC6CBDF317DBE3A8006DCBC7 /* EQViewController.mm in Sources */,
 				A8E91B01001A4C4A00000004 /* MacPlayerLayout.mm in Sources */,
+				A8E91D01001A4C4A00000003 /* MDZWavExportPanel.mm in Sources */,
 				A8E91B01001A4C4A00000013 /* MacSidebarLayout.mm in Sources */,
 				A8E91C01001A4C4A00000010 /* RootViewControllerLocalFolders.mm in Sources */,
 				A8E91C01001A4C4A00000012 /* MDZLocalFolderStore.mm in Sources */,
@@ -10467,6 +10474,7 @@
 				CCBE610C2EE2DD44000FDD7E /* AnimatedLaunchVC.mm in Sources */,
 				CCBE610E2EE2DD44000FDD7E /* EQViewController.mm in Sources */,
 				A8E91B01001A4C4A00000005 /* MacPlayerLayout.mm in Sources */,
+				A8E91D01001A4C4A00000004 /* MDZWavExportPanel.mm in Sources */,
 				A8E91B01001A4C4A00000014 /* MacSidebarLayout.mm in Sources */,
 				A8E91C01001A4C4A00000011 /* RootViewControllerLocalFolders.mm in Sources */,
 				A8E91C01001A4C4A00000013 /* MDZLocalFolderStore.mm in Sources */,
@@ -10548,7 +10556,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = ZV46EUY73C;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -10574,7 +10582,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Modizer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 4.6.5;
+				MARKETING_VERSION = 4.6.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yoyofr.modizer;
 				PRODUCT_NAME = modizer;
 				PROVISIONING_PROFILE = "";
@@ -10600,7 +10608,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = ZV46EUY73C;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -10625,7 +10633,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Modizer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 4.6.5;
+				MARKETING_VERSION = 4.6.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yoyofr.modizer;
 				PRODUCT_NAME = modizer;
 				PROVISIONING_PROFILE = "";
@@ -11168,7 +11176,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = ZV46EUY73C;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -11193,7 +11201,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Modizer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 4.6.5;
+				MARKETING_VERSION = 4.6.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yoyofr.modizer;
 				PRODUCT_NAME = modizer;
 				PROVISIONING_PROFILE = "";
@@ -11437,7 +11445,7 @@
 				CODE_SIGN_STYLE = Manual;
 				CODE_SIGNING_REQUIRED = NO;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -11463,7 +11471,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Modizer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 4.6.5;
+				MARKETING_VERSION = 4.6.7;
 				OTHER_CFLAGS = (
 					"-DMDZ_MACOS_WINDOW_AOT",
 					"-DLOAD_PROFILE",
@@ -11519,7 +11527,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 23;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
@@ -11543,7 +11551,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Modizer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 4.6.5;
+				MARKETING_VERSION = 4.6.7;
 				OTHER_CFLAGS = (
 					"-DMDZ_MACOS_WINDOW_AOT",
 					"-DNDEBUG",
@@ -11601,7 +11609,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 23;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
@@ -11625,7 +11633,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Modizer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 4.6.5;
+				MARKETING_VERSION = 4.6.7;
 				OTHER_CFLAGS = (
 					"-DMDZ_MACOS_WINDOW_AOT",
 					"-DNDEBUG",

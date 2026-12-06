@@ -2,29 +2,39 @@
 #include "../CPU/nes_cpu.h"
 #include "../Sound/nes_dmc.h"
 #include "../Sound/nes_mmc5.h"
+#include <cmath>
+#include <cstring>
 
 namespace xgm{
 
-#define GETA 16
-#define PI (3.14159265358979)
-#define PRECISION 16
+#define PI (3.14159265358979323846)
+#define PRECISION 24
+#define KAISER_BETA 6.5
+#define SINC_CUTOFF_RATIO 0.435
 
-static double window(int n, int M)
+static double bessel_i0(double x)
 {
-  // rectangular window
-  //return 1.0;
-
-  // hanning window
-  //return 0.5 + 0.5 * cos(PI*double(n)/double(M));
-
-  // hamming window
-  return 0.54 + 0.46 * cos(PI*double(n)/double(M));
+  double sum = 1.0;
+  double term = 1.0;
+  double half_x = x * 0.5;
+  double half_x2 = half_x * half_x;
+  for (int k = 1; k < 32; k++)
+  {
+    term *= half_x2 / (double(k) * double(k));
+    sum += term;
+    if (term < 1e-15 * sum) break;
+  }
+  return sum;
 }
 
-RateConverter::RateConverter () : clock(0.0), rate(0.0), mult(0), clocks(0),
+RateConverter::RateConverter () : target(NULL), clock(0.0), rate(0.0), mult(1),
+	half_len(0), write_pos(0), clocks(0),
 	cpu(NULL), dmc(NULL), mmc5(NULL), cpu_clocks(0), cpu_rest(0),
 	fast_skip(true)
 {
+  std::memset(tap, 0, sizeof(tap));
+  std::memset(hr, 0, sizeof(hr));
+  std::memset(hri, 0, sizeof(hri));
 }
 
 RateConverter::~RateConverter ()
@@ -36,41 +46,66 @@ void RateConverter::Attach (IRenderable * t)
   target = t;
 }
 
+void RateConverter::Configure ()
+{
+  if (clock > 0.0 && rate > 0.0)
+  {
+    mult = (int)(clock / rate);
+    if (mult < 2) mult = 1;
+    if (mult > MAX_MULT) mult = MAX_MULT;
+
+    if (mult <= 1)
+    {
+      half_len = 0;
+      hr[0] = 1.0;
+      hri[0] = (INT64(1) << PRECISION);
+    }
+    else
+    {
+      half_len = FILTER_HALF_SAMPLES * mult;
+      if (half_len > MAX_HALF_TAPS) half_len = MAX_HALF_TAPS;
+
+      // Kaiser-windowed sinc low-pass decimation kernel:
+      // flat passband up to ~14 kHz and ~-69 dB alias rejection above 26 kHz at 44.1 kHz.
+      const double fc_os = SINC_CUTOFF_RATIO / double(mult);
+      const double inv_i0_beta = 1.0 / bessel_i0(KAISER_BETA);
+
+      hr[0] = 2.0 * fc_os;
+      double gain = hr[0];
+      for (int i = 1; i <= half_len; i++)
+      {
+        const double x = 2.0 * PI * fc_os * double(i);
+        const double sinc_val = std::sin(x) / (PI * double(i));
+        const double r = double(i) / double(half_len);
+        const double w_arg = 1.0 - r * r;
+        const double win = (w_arg > 0.0) ? (bessel_i0(KAISER_BETA * std::sqrt(w_arg)) * inv_i0_beta) : inv_i0_beta;
+        hr[i] = sinc_val * win;
+        gain += hr[i] * 2.0;
+      }
+
+      const double scale = double(INT64(1) << PRECISION);
+      INT64 int_sum = 0;
+      for (int i = 0; i <= half_len; i++)
+      {
+        hr[i] /= gain;
+        hri[i] = INT64(std::llround(hr[i] * scale));
+        int_sum += (i == 0) ? hri[i] : (hri[i] * 2);
+      }
+      // Adjust center tap so fixed-point DC gain is exact unity.
+      hri[0] += (INT64(1) << PRECISION) - int_sum;
+    }
+
+    std::memset(tap, 0, sizeof(tap));
+    write_pos = 0;
+  }
+}
 
 void RateConverter::Reset ()
 {
   clocks = 0; // cancel any pending ticks
   cpu_clocks = 0;
   cpu_rest = 0;
-
-  if(clock&&rate)
-  {
-    mult = (int)(clock/rate);
-    if(mult<2) mult=1;
-    if(mult>63) mult=63;
-
-    int m = (mult*2+1)/2;
-
-    // generate resampling window
-    hr[0] = window(0,m);
-    double gain = hr[0];
-    for(int i=1; i<=m; i++)
-    {
-      hr[i]= window(i,m);
-      gain += hr[i] * 2;
-    }
-
-    // normalize window
-    for(int i=0; i<=m; i++)
-    {
-      hr[i] /= gain;
-      hri[i] = INT64(hr[i] * (1<<PRECISION));
-    }
-
-    for(int i=0; i<=mult*2; i++) 
-      tap[0][i] = tap[1][i] = 0;
-  }
-
+  Configure();
 }
 
 // ”{—¦‚ÍŠï””{‚Ì‚Ý
@@ -154,20 +189,22 @@ void RateConverter::Skip ()
 	}
 }
 
-// “ü—Í‚Í-32768`+32767‚Ü‚Å
+// Input range is approximately -32768..+32767
 inline UINT32 RateConverter::FastRender (INT32 b[2])
 {
   assert (target);
 
-  //double out[2];
-  INT64 out[2];
-  static INT32 t[2];
-
-  for(int i=0; i<=mult; i++)
+  if (mult <= 1)
   {
-    tap[0][i] = tap[0][i+mult];
-    tap[1][i] = tap[1][i+mult];
+    if (cpu_clocks > 0) ClockCPU(cpu_clocks);
+    if (clocks > 0) target->Tick(clocks);
+    clocks = 0;
+    cpu_clocks = 0;
+    target->Render(b);
+    return 2;
   }
+
+  INT32 t[2];
 
   // divide clock ticks among samples evenly
   int mclocks = 0;
@@ -193,31 +230,31 @@ inline UINT32 RateConverter::FastRender (INT32 b[2])
     }
 
     target->Render(t);
-    tap[0][mult+i] = t[0];
-    tap[1][mult+i] = t[1];
+    write_pos = (write_pos + 1) & RING_MASK;
+    tap[0][write_pos] = t[0];
+    tap[1][write_pos] = t[1];
   }
   assert (mclocks == 0); // all clocks must be used
   assert (mcclocks == 0);
   clocks = 0;
   cpu_clocks = 0;
 
-  //out[0] = hr[0] * tap[0][mult];
-  //out[1] = hr[0] * tap[1][mult];
-  out[0] = hri[0] * tap[0][mult];
-  out[1] = hri[0] * tap[1][mult];
+  const int center = (write_pos - half_len) & RING_MASK;
+  INT64 out0 = hri[0] * tap[0][center];
+  INT64 out1 = hri[0] * tap[1][center];
 
-  for(int i=1; i<=mult; i++)
+  for(int i=1; i<=half_len; i++)
   {
-    //out[0] += hr[i] * (tap[0][mult+i]+tap[0][mult-i]);
-    //out[1] += hr[i] * (tap[1][mult+i]+tap[1][mult-i]);
-    out[0] += hri[i] * (tap[0][mult+i]+tap[0][mult-i]);
-    out[1] += hri[i] * (tap[1][mult+i]+tap[1][mult-i]);
+    const int pos_a = (center + i) & RING_MASK;
+    const int pos_b = (center - i) & RING_MASK;
+    const INT64 coeff = hri[i];
+    out0 += coeff * (INT64(tap[0][pos_a]) + INT64(tap[0][pos_b]));
+    out1 += coeff * (INT64(tap[1][pos_a]) + INT64(tap[1][pos_b]));
   }
 
-  //b[0] = (INT32)out[0];
-  //b[1] = (INT32)out[1];
-  b[0] = INT32(out[0] >> PRECISION);
-  b[1] = INT32(out[1] >> PRECISION);
+  const INT64 round_bias = INT64(1) << (PRECISION - 1);
+  b[0] = INT32((out0 + round_bias) >> PRECISION);
+  b[1] = INT32((out1 + round_bias) >> PRECISION);
 
   return 2;
 }

@@ -372,6 +372,41 @@ void NSFPlayer::SetPlayFreq (double r)
     DEBUG_OUT("rate: %f\n",rate);
 }
 
+void NSFPlayer::UpdateQuality ()
+{
+    if (!nsf || !config || rate <= 0.0) return;
+
+    int region = GetRegion(nsf->regn, nsf->regn_pref);
+    int quality = config->GetValue("QUALITY").GetInt();
+
+    double clock;
+    switch (region)
+    {
+        default:
+        case REGION_NTSC:
+            clock = config->GetValue("NTSC_BASECYCLES").GetInt();
+            break;
+        case REGION_PAL:
+            clock = config->GetValue("PAL_BASECYCLES").GetInt();
+            break;
+        case REGION_DENDY:
+            clock = config->GetValue("DENDY_BASECYCLES").GetInt();
+            break;
+    }
+    double oversample = rate * quality;
+    if (oversample > clock) oversample = clock;
+    if (oversample < rate) oversample = rate;
+
+    for (int i = 0; i < NES_DEVICE_MAX; i++)
+    {
+        sc[i]->SetClock(clock);
+        sc[i]->SetRate(oversample);
+    }
+    rconv.SetClock(oversample);
+    rconv.SetRate(rate);
+    rconv.Configure();
+}
+
   void NSFPlayer::SetChannels(int channels)
   {
     if (channels > 2) channels = 2;

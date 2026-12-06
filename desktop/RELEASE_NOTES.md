@@ -1,9 +1,9 @@
-Mac desktop update on top of 4.6.4 (Mac Catalyst, Apple Silicon).
+Mac desktop update on top of 4.6.6 (Mac Catalyst, Apple Silicon).
 
-## Fixes
-- The player pane fills the window instead of leaving black bars around the chrome
-- Resizing the window reflows the player instead of squashing the UI
-- Closing and reopening keeps the last window size instead of resetting to a default size
+## Fixes & audio improvements
+- Fix crash when switching songs while the voices panel is visible (`gme_voice_name` null dereference during asynchronous track loading) and add defensive guards across voice/system control paths (including fixing a channel-name format string bug in OpenMPT)
+- Upgrade NSFPlay's resampler from a Hamming moving average to a linear-phase Kaiser-windowed sinc FIR decimation filter, keeping audible highs flat and improving stopband alias rejection by ~60 dB
+- Apply NSFPlay `Quality` slider changes live during playback without requiring a track reload
 
 ## Requirements
 - Apple Silicon Mac (arm64)

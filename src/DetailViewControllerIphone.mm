@@ -122,6 +122,7 @@ int NOTES_DISPLAY_LEFTMARGIN=30;
 int NOTES_DISPLAY_TOPMARGIN=30;
 
 
+#include <string.h>
 #include <sys/types.h>
 #include <sys/sysctl.h>
 
@@ -167,7 +168,9 @@ extern unsigned int m_voice_oscillo_pal3[8];
 #import "EQViewController.h"
 #import "CloudStorageManager.h"
 #import "MacPlayerLayout.h"
+#import "MDZWavExportPanel.h"
 #import <objc/message.h>
+#include <stdint.h>
 
 static void MDZSyncMacStatusItem(DetailViewControllerIphone *player);
 
@@ -182,6 +185,15 @@ static void MDZSyncMacStatusItem(DetailViewControllerIphone *player);
 - (void)mdzSyncMacCommandChrome;
 - (void)mdzBindMacTransportActions;
 - (void)mdzMacOglOverlayTapped:(UITapGestureRecognizer *)gestureRecognizer;
+- (void)mdzEnsureExportWavButton;
+- (void)mdzExportWavTapped;
+- (void)mdzPresentExportPanel:(MDZWavExportPanelController *)panel;
+- (void)mdzDismissExportPanel;
+- (void)mdzBringExportPanelToFront;
+- (void)mdzDismissPresentedPickerIfSafe;
+- (NSString *)mdzExportSourceDetail;
+- (void)mdzConfirmAndExportToURL:(NSURL *)destURL durationSec:(int)durationSec mono:(BOOL)mono trim:(BOOL)trim;
+- (void)mdzRunWavExportToURL:(NSURL *)destURL durationSec:(int)durationSec mono:(BOOL)mono trim:(BOOL)trim;
 - (void)mdzRefreshMacBottomPanels;
 - (void)mdzReloadMacSubsongTable;
 - (void)mdzHighlightMacCurrentSubsong;
@@ -380,7 +392,7 @@ static int updMPNowCnt=0;
 
 @implementation DetailViewControllerIphone
 
-@synthesize btnAddToPl,btnSaveFile,btnRadioPrevList;
+@synthesize btnAddToPl,btnSaveFile,btnRadioPrevList,btnExportWav;
 @synthesize radioSource;
 @synthesize mLoopMode;
 @synthesize waitingView;
@@ -406,7 +418,7 @@ static int updMPNowCnt=0;
 
 @synthesize mainView,infoView;
 @synthesize mainRating5,mainRating5off;
-@synthesize mHasFocus,mScaleFactor;
+@synthesize mHasFocus,mScaleFactor,loadRequestInProgress;
 @synthesize backInfo;
 @synthesize mPlaylist_pos,mPlaylist_size;
 
@@ -465,7 +477,7 @@ bool sysMonitorIsActive;
 
 -(void) cancelSubSel {
     current_selmode=ARCSUB_MODE_NONE;
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self mdzDismissPresentedPickerIfSafe];
 }
 
 -(IBAction)changeScreenRecorderFlag {
@@ -638,7 +650,7 @@ bool sysMonitorIsActive;
 
 -(void) cancelArcSel {
     current_selmode=ARCSUB_MODE_NONE;
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self mdzDismissPresentedPickerIfSafe];
 }
 
 -(IBAction)showArcSelector:(id)sender {
@@ -1284,6 +1296,498 @@ bool sysMonitorIsActive;
 -(IBAction)pushedAddToPl {
     //add to playlist
     [self addToPlaylistSelView:mPlaylist[mPlaylist_pos].mPlaylistFilepath label:mPlaylist[mPlaylist_pos].mPlaylistFilename showNowListening:false];
+}
+
+static NSString *MDZSanitizeExportName(NSString *name) {
+    if (name.length < 1) {
+        return @"modizer";
+    }
+    NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:?%*|\"<>"];
+    NSMutableString *clean = [NSMutableString stringWithString:name];
+    [clean replaceOccurrencesOfString:@"\n" withString:@" " options:0 range:NSMakeRange(0, clean.length)];
+    [clean replaceOccurrencesOfString:@"\r" withString:@" " options:0 range:NSMakeRange(0, clean.length)];
+    NSRange r;
+    while ((r = [clean rangeOfCharacterFromSet:bad]).location != NSNotFound) {
+        [clean replaceCharactersInRange:r withString:@"-"];
+    }
+    while (clean.length && ([clean hasSuffix:@"."] || [clean hasSuffix:@" "])) {
+        [clean deleteCharactersInRange:NSMakeRange(clean.length - 1, 1)];
+    }
+    if (clean.length > 180) {
+        [clean deleteCharactersInRange:NSMakeRange(180, clean.length - 180)];
+    }
+    if (clean.length < 1) {
+        return @"modizer";
+    }
+    return clean;
+}
+
+static BOOL MDZVerifyExportedWav(NSURL *destURL, NSUInteger expectedSize, NSError **outError) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *path = destURL.path;
+    BOOL isDir = NO;
+    if (path.length < 1 || ![fm fileExistsAtPath:path isDirectory:&isDir] || isDir) {
+        if (outError) {
+            *outError = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError userInfo:@{
+                NSLocalizedDescriptionKey: MDZLocalizedString(@"Exported file was not found.", @"")
+            }];
+        }
+        return NO;
+    }
+    NSError *err = nil;
+    NSDictionary *attrs = [fm attributesOfItemAtPath:path error:&err];
+    unsigned long long size = [attrs fileSize];
+    if (size < 44 || (expectedSize > 0 && size != expectedSize)) {
+        if (outError) {
+            *outError = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{
+                NSLocalizedDescriptionKey: MDZLocalizedString(@"Exported file is invalid.", @"")
+            }];
+        }
+        return NO;
+    }
+    NSFileHandle *fh = [NSFileHandle fileHandleForReadingFromURL:destURL error:&err];
+    if (!fh) {
+        if (outError) {
+            *outError = err ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError userInfo:@{
+                NSLocalizedDescriptionKey: MDZLocalizedString(@"Exported file was not found.", @"")
+            }];
+        }
+        return NO;
+    }
+    NSData *head = [fh readDataOfLength:12];
+    [fh closeFile];
+    if (head.length < 12) {
+        if (outError) {
+            *outError = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{
+                NSLocalizedDescriptionKey: MDZLocalizedString(@"Exported file is invalid.", @"")
+            }];
+        }
+        return NO;
+    }
+    const unsigned char *b = (const unsigned char *)head.bytes;
+    if (memcmp(b, "RIFF", 4) != 0 || memcmp(b + 8, "WAVE", 4) != 0) {
+        if (outError) {
+            *outError = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{
+                NSLocalizedDescriptionKey: MDZLocalizedString(@"Exported file is invalid.", @"")
+            }];
+        }
+        return NO;
+    }
+    return YES;
+}
+
+static BOOL MDZWriteWavToURL(NSData *wav, NSURL *destURL, NSError **outError) {
+    if (!wav.length || !destURL.path.length) {
+        return NO;
+    }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *folder = destURL.URLByDeletingLastPathComponent;
+    NSError *err = nil;
+    BOOL accessedFile = [destURL startAccessingSecurityScopedResource];
+    BOOL accessedFolder = [folder startAccessingSecurityScopedResource];
+    [fm createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    BOOL wrote = [wav writeToURL:destURL options:NSDataWritingAtomic error:&err];
+    if (!wrote) {
+        NSURL *tmp = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:destURL.lastPathComponent]];
+        if ([wav writeToURL:tmp options:NSDataWritingAtomic error:&err]) {
+            [fm removeItemAtURL:destURL error:nil];
+            wrote = [fm copyItemAtURL:tmp toURL:destURL error:&err];
+            [fm removeItemAtURL:tmp error:nil];
+        }
+    }
+    if (wrote) {
+        NSFileHandle *flush = [NSFileHandle fileHandleForUpdatingURL:destURL error:nil];
+        if (flush) {
+            [flush synchronizeFile];
+            [flush closeFile];
+        }
+        wrote = MDZVerifyExportedWav(destURL, wav.length, &err);
+        if (!wrote) {
+            [fm removeItemAtURL:destURL error:nil];
+        }
+    }
+    if (accessedFile) {
+        [destURL stopAccessingSecurityScopedResource];
+    }
+    if (accessedFolder) {
+        [folder stopAccessingSecurityScopedResource];
+    }
+    if (!wrote && outError) {
+        *outError = err ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:@{
+            NSLocalizedDescriptionKey: MDZLocalizedString(@"Could not export WAV", @"")
+        }];
+    }
+    return wrote;
+}
+
+static NSData *MDZTrimSilencePCM(NSData *pcm, int channels, int sampleRate) {
+    if (pcm.length < 4) {
+        return pcm;
+    }
+    const int16_t *s = (const int16_t *)pcm.bytes;
+    NSUInteger nFrames = pcm.length / (sizeof(int16_t) * (NSUInteger)channels);
+    if (nFrames < 2) {
+        return pcm;
+    }
+    const int16_t thresh = 256;
+    NSInteger first = 0;
+    NSInteger last = (NSInteger)nFrames - 1;
+    for (NSUInteger i = 0; i < nFrames; i++) {
+        int loud = 0;
+        for (int c = 0; c < channels; c++) {
+            int16_t v = s[i * (NSUInteger)channels + (NSUInteger)c];
+            if (v < 0) v = (int16_t)(-v);
+            if (v > thresh) {
+                loud = 1;
+                break;
+            }
+        }
+        if (loud) {
+            first = (NSInteger)i;
+            break;
+        }
+        if (i == nFrames - 1) {
+            return pcm;
+        }
+    }
+    for (NSInteger i = (NSInteger)nFrames - 1; i >= first; i--) {
+        int loud = 0;
+        for (int c = 0; c < channels; c++) {
+            int16_t v = s[i * channels + c];
+            if (v < 0) v = (int16_t)(-v);
+            if (v > thresh) {
+                loud = 1;
+                break;
+            }
+        }
+        if (loud) {
+            last = i;
+            break;
+        }
+    }
+    NSInteger pad = sampleRate * 20 / 1000;
+    if (pad < 1) pad = 1;
+    first -= pad;
+    last += pad;
+    if (first < 0) first = 0;
+    if (last >= (NSInteger)nFrames) last = (NSInteger)nFrames - 1;
+    if (last < first) {
+        return pcm;
+    }
+    NSUInteger keep = (NSUInteger)(last - first + 1);
+    return [pcm subdataWithRange:NSMakeRange((NSUInteger)first * (NSUInteger)channels * 2, keep * (NSUInteger)channels * 2)];
+}
+
+static NSData *MDZDownmixToMono(NSData *stereo) {
+    NSUInteger nFrames = stereo.length / 4;
+    if (nFrames < 1) {
+        return stereo;
+    }
+    const int16_t *inS = (const int16_t *)stereo.bytes;
+    NSMutableData *out = [NSMutableData dataWithLength:nFrames * 2];
+    int16_t *o = (int16_t *)out.mutableBytes;
+    for (NSUInteger i = 0; i < nFrames; i++) {
+        int mix = ((int)inS[i * 2] + (int)inS[i * 2 + 1]) / 2;
+        o[i] = (int16_t)mix;
+    }
+    return out;
+}
+
+static NSData *MDZMakeWavData(NSData *pcm, int channels, int sampleRate) {
+    uint32_t dataSize = (uint32_t)pcm.length;
+    uint32_t byteRate = (uint32_t)(sampleRate * channels * 2);
+    uint16_t blockAlign = (uint16_t)(channels * 2);
+    uint32_t riffSize = 36 + dataSize;
+    NSMutableData *wav = [NSMutableData dataWithCapacity:44 + pcm.length];
+    [wav appendBytes:"RIFF" length:4];
+    [wav appendBytes:&riffSize length:4];
+    [wav appendBytes:"WAVE" length:4];
+    [wav appendBytes:"fmt " length:4];
+    uint32_t fmtSize = 16;
+    uint16_t audioFormat = 1;
+    uint16_t ch = (uint16_t)channels;
+    uint32_t sr = (uint32_t)sampleRate;
+    uint16_t bits = 16;
+    [wav appendBytes:&fmtSize length:4];
+    [wav appendBytes:&audioFormat length:2];
+    [wav appendBytes:&ch length:2];
+    [wav appendBytes:&sr length:4];
+    [wav appendBytes:&byteRate length:4];
+    [wav appendBytes:&blockAlign length:2];
+    [wav appendBytes:&bits length:2];
+    [wav appendBytes:"data" length:4];
+    [wav appendBytes:&dataSize length:4];
+    [wav appendData:pcm];
+    return wav;
+}
+
+-(NSString *)mdzExportDefaultName {
+    NSString *base = nil;
+    if (mplayer) {
+        base = [mplayer getModFileTitle];
+        if (mplayer.mod_subsongs > 1) {
+            NSString *sub = [mplayer getSubTitle:mplayer.mod_currentsub];
+            if (sub.length) {
+                base = [NSString stringWithFormat:@"%@ - %@", base.length ? base : @"track", sub];
+            } else {
+                base = [NSString stringWithFormat:@"%@ [%d]", base.length ? base : @"track",
+                        mplayer.mod_currentsub - mplayer.mod_minsub + 1];
+            }
+        }
+    }
+    if (base.length < 1 && mPlaylist_size > 0 && mPlaylist_pos >= 0 && mPlaylist_pos < mPlaylist_size) {
+        base = mPlaylist[mPlaylist_pos].mPlaylistFilename;
+    }
+    if (base.length < 1) {
+        base = @"modizer";
+    }
+    NSString *stripped = base.stringByDeletingPathExtension;
+    if (stripped.length) {
+        base = stripped;
+    }
+    return MDZSanitizeExportName(base);
+}
+
+-(int)mdzExportDefaultDurationSec {
+    int ms = mplayer ? [mplayer getSongLength] : 0;
+    if (ms <= 0) {
+        ms = (int)(settings[GLOB_DefaultLength].detail.mdz_slider.slider_value * 1000.0f);
+    }
+    int sec = (ms + 500) / 1000;
+    if (sec < 1) sec = 1;
+    if (sec > 3600) sec = 3600;
+    return sec;
+}
+
+-(NSString *)mdzExportSourceDetail {
+    NSMutableArray *parts = [NSMutableArray array];
+    if (mplayer && mplayer.mod_subsongs > 1) {
+        int idx = mplayer.mod_currentsub - mplayer.mod_minsub + 1;
+        [parts addObject:[NSString stringWithFormat:MDZLocalizedString(@"Sub %d of %d", @""), idx, mplayer.mod_subsongs]];
+        NSString *sub = [mplayer getSubTitle:mplayer.mod_currentsub];
+        if (sub.length) {
+            [parts addObject:sub];
+        }
+    }
+    int sec = [self mdzExportDefaultDurationSec];
+    [parts addObject:[NSString stringWithFormat:@"%d:%02d", sec / 60, sec % 60]];
+    return [parts componentsJoinedByString:@"  ·  "];
+}
+
+-(void)mdzConfirmAndExportToURL:(NSURL *)destURL durationSec:(int)durationSec mono:(BOOL)mono trim:(BOOL)trim {
+    if (!destURL) {
+        return;
+    }
+    if ([[NSFileManager defaultManager] fileExistsAtPath:destURL.path]) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:MDZLocalizedString(@"Replace existing file?", @"")
+                                                                       message:MDZLocalizedString(@"A file with this name already exists.", @"")
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:MDZLocalizedString(@"Cancel", @"") style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:MDZLocalizedString(@"Replace", @"") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            [self mdzRunWavExportToURL:destURL durationSec:durationSec mono:mono trim:trim];
+        }]];
+        UIViewController *host = mdzExportPanel ?: self;
+        [host presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    [self mdzRunWavExportToURL:destURL durationSec:durationSec mono:mono trim:trim];
+}
+
+-(void)mdzRunWavExportToURL:(NSURL *)destURL durationSec:(int)durationSec mono:(BOOL)mono trim:(BOOL)trim {
+    if ([mplayer isWavExporting]) {
+        return;
+    }
+    if (!mplayer || mplayer.mPlayType == 0 || mPlaylist_size < 1) {
+        [self openPopup:MDZLocalizedString(@"Nothing to export", @"") secmsg:@"" style:POPUP_STYLE_ALERT];
+        return;
+    }
+    if (![mplayer isPlaying]) {
+        [self openPopup:MDZLocalizedString(@"Nothing to export", @"") secmsg:MDZLocalizedString(@"Play a song first.", @"") style:POPUP_STYLE_ALERT];
+        return;
+    }
+    if (!destURL.path.length) {
+        [self openPopup:MDZLocalizedString(@"Could not export WAV", @"") secmsg:@"" style:POPUP_STYLE_ALERT];
+        return;
+    }
+
+    int64_t durationMs = (int64_t)durationSec * 1000;
+    int64_t restoreTime = [mplayer getCurrentTime];
+
+    mdzWavExportCancel = NO;
+    mdzWavExportRunning = YES;
+    btnExportWav.enabled = NO;
+    [mdzExportPanel setBusy:YES];
+    [mdzExportPanel updateExportProgress:0];
+    [mdzExportPanel.view layoutIfNeeded];
+
+    // Capture one pass of the current song. Do not Pause/Start AudioQueue.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            [self->mplayer startWavExport:durationMs];
+            [self->mplayer Seek:0];
+
+            NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:(NSTimeInterval)durationSec + 20.0];
+            while ([self->mplayer isWavExporting]) {
+                if (self->mdzWavExportCancel || [[NSDate date] compare:deadline] == NSOrderedDescending) {
+                    [self->mplayer cancelWavExport];
+                    break;
+                }
+                float p = [self->mplayer wavExportProgress];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self->mdzExportPanel updateExportProgress:p];
+                });
+                [NSThread sleepForTimeInterval:0.05];
+            }
+
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self->mdzExportPanel updateExportProgress:1.0f];
+            });
+
+            NSData *pcm = [self->mplayer finishWavExportPCM];
+
+            [self->mplayer Seek:restoreTime];
+
+            BOOL cancelled = self->mdzWavExportCancel;
+            NSError *writeError = nil;
+            BOOL wrote = NO;
+            NSString *failReason = nil;
+            if (cancelled) {
+                failReason = MDZLocalizedString(@"Export cancelled.", @"");
+            } else if (pcm.length < 4) {
+                failReason = MDZLocalizedString(@"Nothing captured.", @"");
+            } else {
+                int rate = [self->mplayer getPlaybackSampleRate];
+                if (rate < 8000) rate = (int)DEFAULT_PLAYBACK_FREQ;
+                NSData *work = pcm;
+                if (mono) {
+                    work = MDZDownmixToMono(work);
+                }
+                int ch = mono ? 1 : 2;
+                if (trim) {
+                    work = MDZTrimSilencePCM(work, ch, rate);
+                }
+                if (work.length < 4) {
+                    failReason = MDZLocalizedString(@"Nothing captured.", @"");
+                } else {
+                    NSData *wav = MDZMakeWavData(work, ch, rate);
+                    if (wav.length > 44) {
+                        wrote = MDZWriteWavToURL(wav, destURL, &writeError);
+                        if (!wrote) {
+                            failReason = writeError.localizedDescription.length ? writeError.localizedDescription : MDZLocalizedString(@"Could not export WAV", @"");
+                        }
+                    } else {
+                        failReason = MDZLocalizedString(@"Could not export WAV", @"");
+                    }
+                }
+            }
+
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->btnExportWav.enabled = YES;
+                self->mdzWavExportRunning = NO;
+                if (wrote) {
+                    [self->mdzExportPanel showExportSuccessAtURL:destURL];
+                } else {
+                    [self->mdzExportPanel showExportFailure:failReason];
+                }
+            });
+    });
+}
+
+-(void)mdzDismissPresentedPickerIfSafe {
+    UIViewController *presented = self.presentedViewController;
+    if (!presented) {
+        return;
+    }
+    if (mdzExportPanel && (presented == mdzExportPanel || presented.parentViewController == mdzExportPanel)) {
+        return;
+    }
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+-(void)mdzBringExportPanelToFront {
+    if (mdzExportOverlay) {
+        [self.view bringSubviewToFront:mdzExportOverlay];
+    }
+}
+
+-(void)mdzDismissExportPanel {
+    if (!mdzExportPanel && !mdzExportOverlay) {
+        return;
+    }
+    [mdzExportPanel willMoveToParentViewController:nil];
+    [mdzExportPanel.view removeFromSuperview];
+    [mdzExportPanel removeFromParentViewController];
+    [mdzExportOverlay removeFromSuperview];
+    mdzExportOverlay = nil;
+    mdzExportPanel = nil;
+}
+
+-(void)mdzPresentExportPanel:(MDZWavExportPanelController *)panel {
+    [self mdzDismissExportPanel];
+    mdzExportPanel = panel;
+
+    UIView *overlay = [[UIView alloc] initWithFrame:self.view.bounds];
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    overlay.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+    overlay.layer.zPosition = 20000;
+    mdzExportOverlay = overlay;
+
+    [self addChildViewController:panel];
+    panel.view.translatesAutoresizingMaskIntoConstraints = NO;
+    panel.view.layer.cornerRadius = 12;
+    panel.view.clipsToBounds = YES;
+    [overlay addSubview:panel.view];
+    [self.view addSubview:overlay];
+    [panel didMoveToParentViewController:self];
+
+    NSLayoutConstraint *widthEq = [panel.view.widthAnchor constraintEqualToConstant:540];
+    widthEq.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *heightEq = [panel.view.heightAnchor constraintEqualToConstant:620];
+    heightEq.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+        [panel.view.centerXAnchor constraintEqualToAnchor:overlay.centerXAnchor],
+        [panel.view.centerYAnchor constraintEqualToAnchor:overlay.centerYAnchor],
+        widthEq,
+        heightEq,
+        [panel.view.widthAnchor constraintLessThanOrEqualToAnchor:overlay.widthAnchor constant:-40],
+        [panel.view.heightAnchor constraintLessThanOrEqualToAnchor:overlay.heightAnchor constant:-40],
+    ]];
+    [self mdzBringExportPanelToFront];
+}
+
+-(void)mdzExportWavTapped {
+    if ([mplayer isWavExporting] || mdzExportPanel || mdzExportOverlay) {
+        return;
+    }
+    if (!mplayer || mplayer.mPlayType == 0 || mPlaylist_size < 1 || ![mplayer isPlaying]) {
+        [self openPopup:MDZLocalizedString(@"Nothing to export", @"") secmsg:MDZLocalizedString(@"Play a song first.", @"") style:POPUP_STYLE_ALERT];
+        return;
+    }
+
+    MDZWavExportPanelController *panel = [[MDZWavExportPanelController alloc] init];
+    panel.sourceTitle = [mplayer getModFileTitle];
+    if (panel.sourceTitle.length < 1) {
+        panel.sourceTitle = [self mdzExportDefaultName];
+    }
+    panel.sourceDetail = [self mdzExportSourceDetail];
+    panel.songLengthSec = [self mdzExportDefaultDurationSec];
+    panel.defaultFileName = [self mdzExportDefaultName];
+    __weak DetailViewControllerIphone *weakSelf = self;
+    panel.exportHandler = ^(NSURL *destURL, int durationSec, BOOL mono, BOOL trim) {
+        [weakSelf mdzConfirmAndExportToURL:destURL durationSec:durationSec mono:mono trim:trim];
+    };
+    panel.cancelHandler = ^{
+        DetailViewControllerIphone *strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        if (strongSelf->mdzWavExportRunning) {
+            strongSelf->mdzWavExportCancel = YES;
+            [strongSelf->mplayer cancelWavExport];
+            return;
+        }
+        [strongSelf mdzDismissExportPanel];
+    };
+    [self mdzPresentExportPanel:panel];
 }
 
 -(void)cmdLike{
@@ -2204,6 +2708,9 @@ static float movePinchScale,movePinchScaleOld,movePinchAngle;
 }
 
 - (IBAction)playPushed {
+    if ([mplayer isWavExporting] || mdzWavExportRunning) {
+        return;
+    }
     mPaused=0;
     if (mIsPlaying) {
         self.pauseBarSub.hidden=YES;
@@ -2225,6 +2732,9 @@ static float movePinchScale,movePinchScaleOld,movePinchAngle;
     return;
 }
 - (IBAction)pausePushed {
+    if ([mplayer isWavExporting] || mdzWavExportRunning) {
+        return;
+    }
     mPaused=1;
     if (mIsPlaying) {
         self.pauseBarSub.hidden=YES;
@@ -2673,7 +3183,7 @@ static void MDZSyncMacStatusItem(DetailViewControllerIphone *player) {
             //[pvSubSongSel reloadAllComponents];
             
             current_selmode=ARCSUB_MODE_NONE;
-            [self dismissViewControllerAnimated:YES completion:nil];
+            [self mdzDismissPresentedPickerIfSafe];
             
             if (btnShowSubSong.hidden==true) {
                 if (!is_macOS && mOnlyCurrentSubEntry==0) btnShowSubSong.hidden=false;
@@ -2788,6 +3298,9 @@ static void MDZSyncMacStatusItem(DetailViewControllerIphone *player) {
      Is the end reached and file has ended ?
      */
     if (/*(mPaused==0)&&*/(mplayer.bGlobalAudioPause==2)&&[mplayer isEndReached]) {//mod ended
+        if (mdzWavExportRunning || [mplayer isWavExporting]) {
+            return;
+        }
         //have to update the pause button
         //mSendStatTimer=0;
         mIsPlaying=FALSE;
@@ -4150,7 +4663,7 @@ int recording=0;
     [self checkForCover:filePath];
     
     current_selmode=ARCSUB_MODE_NONE;
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self mdzDismissPresentedPickerIfSafe];
     
     if (is_macOS) {
         btnShowSubSong.hidden=YES;
@@ -4574,7 +5087,7 @@ int recording=0;
     mPlaylist[mPlaylist_pos].cover_flag=-1;
     
     current_selmode=ARCSUB_MODE_NONE;
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self mdzDismissPresentedPickerIfSafe];
     
     if (is_macOS) {
         btnShowSubSong.hidden=YES;
@@ -4588,6 +5101,10 @@ int recording=0;
     else btnShowArcList.hidden=true;
     if ([mplayer isVoicesMutingSupported]) btnShowVoices.hidden=false;
     else btnShowVoices.hidden=true;
+    if (voicesVC) {
+        [voicesVC resetVoicesButtons];
+        [voicesVC recomputeFrames];
+    }
     }
     
     alertCannotPlay_displayed=0;
@@ -5021,7 +5538,7 @@ int recording=0;
     mPlaylist[mPlaylist_pos].cover_flag=-1;
     
     current_selmode=ARCSUB_MODE_NONE;
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self mdzDismissPresentedPickerIfSafe];
     
     if (is_macOS) {
         btnShowSubSong.hidden=YES;
@@ -5607,6 +6124,24 @@ static void MDZApplySquareTransportStyle(UIButton *btn, UIImage *image) {
     btn.clipsToBounds = YES;
 }
 
+-(void)mdzEnsureExportWavButton {
+    if (!is_macOS || btnExportWav) {
+        return;
+    }
+    btnExportWav = [[BButton alloc] initWithFrame:CGRectMake(0, 0, 36, 36)
+                                             type:BButtonTypeInverse
+                                            style:BButtonStyleBootstrapV2
+                                             icon:FAIconFileAudioO
+                                         fontSize:15];
+    [btnExportWav addAwesomeIcon:FAIconFileAudioO beforeTitle:YES];
+    [btnExportWav addTarget:self action:@selector(mdzExportWavTapped) forControlEvents:UIControlEventTouchUpInside];
+    btnExportWav.accessibilityLabel = MDZLocalizedString(@"Export WAV", @"");
+    btnExportWav.hidden = NO;
+    btnExportWav.enabled = YES;
+    [btnExportWav setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [btnExportWav setTitleColor:[UIColor whiteColor] forState:UIControlStateHighlighted];
+}
+
 -(void)mdzInstallMacPlayerLayoutIfNeeded {
     if (!is_macOS || !mainView || macPlayerLayout) {
         return;
@@ -5621,6 +6156,7 @@ static void MDZApplySquareTransportStyle(UIButton *btn, UIImage *image) {
     [mainView addSubview:macPlayerLayout];
     [macPlayerLayout prepareForRuntime];
     self.macBottomRow = macPlayerLayout.bottomRow;
+    [self mdzEnsureExportWavButton];
     [self mdzBindMacTransportActions];
 }
 
@@ -5820,7 +6356,7 @@ static void MDZPlaceMacAccessorySlot(NSArray *buttons, CGRect frame) {
         CGFloat pad = 24.0;
         BOOL radio = [radioSource isActive];
         NSInteger leftN = 4;
-        NSInteger rightN = radio ? 5 : 4;
+        NSInteger rightN = radio ? 5 : 5;
         CGFloat leftW = accSide * leftN + accGap * (leftN - 1);
         CGFloat rightW = accSide * rightN + accGap * (rightN - 1);
         left.backgroundColor = [UIColor clearColor];
@@ -5888,7 +6424,15 @@ static void MDZPlaceMacAccessorySlot(NSArray *buttons, CGRect frame) {
         playlistPos.text = [self mdzMacNowPlayingMeta];
     }
 
-    NSArray *rightViews = @[btnAddToPl, btnSaveFile, btnRadioPrevList, btnRecordScreen, eqButton, infoButton];
+    [self mdzEnsureExportWavButton];
+    NSMutableArray *rightViews = [NSMutableArray array];
+    if (btnAddToPl) [rightViews addObject:btnAddToPl];
+    if (btnExportWav) [rightViews addObject:btnExportWav];
+    if (btnSaveFile) [rightViews addObject:btnSaveFile];
+    if (btnRadioPrevList) [rightViews addObject:btnRadioPrevList];
+    if (btnRecordScreen) [rightViews addObject:btnRecordScreen];
+    if (eqButton) [rightViews addObject:eqButton];
+    if (infoButton) [rightViews addObject:infoButton];
     for (UIView *view in rightViews) {
         MDZMoveViewToHost(view, right);
     }
@@ -5897,6 +6441,7 @@ static void MDZPlaceMacAccessorySlot(NSArray *buttons, CGRect frame) {
         btnSaveFile.hidden = NO;
         btnRadioPrevList.hidden = NO;
         btnAddToPl.hidden = YES;
+        if (btnExportWav) btnExportWav.hidden = YES;
         mainRating5.hidden = YES;
         mainRating5off.hidden = YES;
         x = 0;
@@ -5914,10 +6459,15 @@ static void MDZPlaceMacAccessorySlot(NSArray *buttons, CGRect frame) {
         btnSaveFile.hidden = YES;
         btnRadioPrevList.hidden = YES;
         btnAddToPl.hidden = NO;
+        if (btnExportWav) btnExportWav.hidden = NO;
         [self showRating:[self getCurrentRating]];
         x = 0;
         MDZPlaceMacAccessorySlot(@[btnAddToPl], CGRectMake(x, 0, side, side));
         x += side + gap;
+        if (btnExportWav) {
+            MDZPlaceMacAccessorySlot(@[btnExportWav], CGRectMake(x, 0, side, side));
+            x += side + gap;
+        }
         MDZPlaceMacAccessorySlot(@[btnRecordScreen], CGRectMake(x, 0, side, side));
         x += side + gap;
         MDZPlaceMacAccessorySlot(@[eqButton], CGRectMake(x, 0, side, side));
@@ -7224,6 +7774,7 @@ void pm_perfTest() {
     [self mdzPinMacPlayerHostViews];
     [self mdzApplyDesktopLayoutMetrics];
     [self mdzUpdateUI:UIInterfaceOrientationPortrait];
+    [self mdzBringExportPanelToFront];
     layingOut = NO;
 }
 
@@ -7757,6 +8308,7 @@ void pm_perfTest() {
     [btnSaveFile addAwesomeIcon:FAIconDownload beforeTitle:YES];
     [btnRadioPrevList addAwesomeIcon:FAIconHistory beforeTitle:YES];
     [btnAddToPl addAwesomeIcon:FAIconPlus beforeTitle:YES];
+    [self mdzEnsureExportWavButton];
     
     if (!is_macOS) {
         btnShowVoices.hidden=false;
@@ -12175,7 +12727,7 @@ void drawTgtSlotPattern(int fxIdx,float x,float y,float w,float h,float ww,float
             break;
     }
     current_selmode=ARCSUB_MODE_NONE;
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self mdzDismissPresentedPickerIfSafe];
 }
 
 -(void) cleanPlaylistAfterDelDir:(NSString*)fullPath {

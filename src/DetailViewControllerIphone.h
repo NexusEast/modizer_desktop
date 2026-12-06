@@ -57,6 +57,7 @@ struct Resources;
 @class VoicesViewController;
 @class MacPlayerLayout;
 @class RadioSource;
+@class MDZWavExportPanelController;
 
 enum {
     RS_NOT_RECORDING=0,
@@ -129,6 +130,11 @@ enum {
     //Subsongs and Archive entries picker
     IBOutlet UIButton *btnChangeTime;
     IBOutlet BButton *btnShowArcList,*btnShowSubSong,*btnShowVoices,*btnRecordScreen,*btnSaveFile,*btnAddToPl,*btnRadioPrevList;
+    BButton *btnExportWav;
+    MDZWavExportPanelController *mdzExportPanel;
+    UIView *mdzExportOverlay;
+    BOOL mdzWavExportCancel;
+    BOOL mdzWavExportRunning;
     
     IBOutlet UILabel *labelTime,*labelModuleLength;
     IBOutlet UILabel *labelSeeking;
@@ -286,6 +292,7 @@ enum {
 @property (nonatomic) UIBarStyle previousBarStyle;
 
 @property int mHasFocus,mPaused;
+@property (nonatomic, readonly) int loadRequestInProgress;
 @property int mPlaylist_size,mPlaylist_pos,mDeviceType;
 @property bool is_macOS,is_iPad;
 @property BOOL mIsPlaying;
@@ -313,6 +320,7 @@ enum {
 @property (nonatomic, retain) IBOutlet UILabel *labelSeeking;
 @property (nonatomic, retain) IBOutlet UILabel *labelModuleSize;
 @property (nonatomic, retain) IBOutlet BButton *btnShowArcList,*btnShowSubSong,*btnShowVoices,*btnRecordScreen,*btnSaveFile,*btnAddToPl,*btnRadioPrevList;
+@property (nonatomic, retain) BButton *btnExportWav;
 @property (nonatomic, retain) IBOutlet UIButton *buttonLoopTitleSel,*buttonLoopList,*buttonLoopListSel,*buttonShuffle,*buttonShuffleSel,*buttonShuffleOneSel,*btnLoopInf;
 @property (nonatomic, retain) IBOutlet UIToolbar *playBar,*pauseBar,*playBarSub,*pauseBarSub;
 @property (nonatomic, retain) UITableView *alertTableView;

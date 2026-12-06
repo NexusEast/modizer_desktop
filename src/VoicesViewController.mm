@@ -468,7 +468,7 @@ extern volatile t_settings settings[MAX_SETTINGS];
         return;
     }
     [self removeVoicesButtons];
-    if (!detailViewController.mplayer) {
+    if (!detailViewController.mplayer || detailViewController.loadRequestInProgress) {
         return;
     }
     currentPlayingFile=[detailViewController.mplayer mod_currentfile];

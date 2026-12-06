@@ -185,6 +185,9 @@ namespace xgm
 
     /** Refresh infinite playback setting from PLAY_ADVANCE config */
     virtual void UpdateInfinite();
+
+    /** Reconfigure oversampling/decimation quality without resetting playback state */
+    virtual void UpdateQuality();
   };
 
 }// namespace

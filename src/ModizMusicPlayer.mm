@@ -2258,6 +2258,10 @@ static volatile int buffer_ana_gen_ofs,buffer_ana_play_ofs;
 static volatile char *buffer_ana_flag;
 static volatile int64_t *buffer_ana_sample_ofs,*buffer_ana_cpy_sample_ofs;
 static volatile int bGlobalIsPlaying,bGlobalShouldEnd,bGlobalSeekProgress,bGlobalEndReached,bGlobalSoundGenInProgress,bGlobalSoundHasStarted;
+static volatile int mdzExportActive,mdzExportCancel,mdzExportSkipUntilSeek,mdzExportSawSeek,mdzExportDrainRunning;
+static volatile int64_t mdzExportFramesTarget,mdzExportFramesWritten;
+static volatile int mdzExportTimeFreezeMs;
+static NSMutableData *mdzExportPCM;
 
 
 static int tim_open_output(void) {
@@ -2449,6 +2453,7 @@ static int tim_acntl(int request, void *arg) {
 xgm::NSFPlayer *nsfPlayer;
 xgm::NSFPlayerConfig *nsfPlayerConfig;
 xgm::NSF *nsfData;
+static volatile int nsfplay_pending_quality_update = 0;
 //NSFPLAY
 
 //NEZPLUG
@@ -3296,6 +3301,11 @@ void propertyListenerCallback (void                   *inUserData,              
     UInt32 i;
     
     //MDZILog("restart\n");
+
+    // AudioQueueStop/Start from the generator thread deadlocks with Pause/Start on main.
+    if (mdzExportActive) {
+        return 1;
+    }
     
     mQueueIsBeingStopped = TRUE;
     AudioQueueStop( mAudioQueue, TRUE );
@@ -3361,6 +3371,14 @@ void propertyListenerCallback (void                   *inUserData,              
 -(BOOL) iPhoneDrv_FillAudioBuffer:(AudioQueueBufferRef) mBuffer {
     int skip_queue=0;
     mBuffer->mAudioDataByteSize = SOUND_BUFFER_SIZE_SAMPLE*2*2;
+    if (mdzExportActive) {
+        for (int i=0;i<SOUND_BUFFER_SIZE_SAMPLE;i++) {
+            ((int *)mBuffer->mAudioData)[i]=0;
+        }
+        last_audio_sample=0;
+        AudioQueueEnqueueBuffer(mAudioQueue, mBuffer, 0, NULL);
+        return 0;
+    }
     if (bGlobalAudioPause==2) {
         buffer_ana_play_ofs++;
         if (buffer_ana_play_ofs==SOUND_BUFFER_NB) buffer_ana_play_ofs=0;
@@ -3569,6 +3587,9 @@ void propertyListenerCallback (void                   *inUserData,              
 
 -(int) getCurrentTime {
     //static int64_t lastCnt;
+    if (mdzExportActive || mdzExportDrainRunning) {
+        return mdzExportTimeFreezeMs;
+    }
     int curIdx=[self getCurrentPlayedBufferIdx];
     if (mNeedSeek==2) return mCurrentSamples*1000/PLAYBACK_FREQ;
     int64_t smplCnt=buffer_ana_cpy_sample_ofs[curIdx];
@@ -8244,6 +8265,12 @@ void processFadeOut(short int *buffer, int sample_count, int voice_factor) {
                         if (mPlayType==MMP_NSFPLAY) {
                             
                             [self applyNesDutySwapLive];
+                            if (nsfplay_pending_quality_update) {
+                                nsfplay_pending_quality_update = 0;
+                                if (nsfPlayer) {
+                                    nsfPlayer->UpdateQuality();
+                                }
+                            }
                             
                             for (int j=0;j<(m_genNumVoicesChannels<SOUND_MAXVOICES_BUFFER_FX?m_genNumVoicesChannels:SOUND_MAXVOICES_BUFFER_FX);j++) {
                                 memset(m_voice_buff[j],0,SOUND_BUFFER_SIZE_SAMPLE);
@@ -8263,6 +8290,9 @@ void processFadeOut(short int *buffer, int sample_count, int voice_factor) {
                                 [self setSongLengthfromMD5:mod_currentsub-mod_minsub+1 songlength:mCurrentSamples*1000/PLAYBACK_FREQ];
                                 
                                 if (iModuleLength<0) {
+                                    if (mdzExportActive) {
+                                        nbBytes=0;
+                                    } else {
                                     //if (nsfPlayer->IsDetected()||nsfPlayer->IsStopped()) {
                                     //loop
                                     //reset NSF
@@ -8273,11 +8303,7 @@ void processFadeOut(short int *buffer, int sample_count, int voice_factor) {
                                     mdzSilentBufferCount=0;
                                     
                                     nbBytes=SOUND_BUFFER_SIZE_SAMPLE*2*2;
-                                    //                                    for (int i=0;i<SOUND_BUFFER_SIZE_SAMPLE;i++) {
-                                    //                                        buffer_ana[buffer_ana_gen_ofs][i*2+0]=0;
-                                    //                                        buffer_ana[buffer_ana_gen_ofs][i*2+1]=0;
-                                    //                                    }
-                                    //}
+                                    }
                                 } else nbBytes=0;
                             }
                             
@@ -9595,6 +9621,7 @@ typedef struct {
     fclose(f);
     
     
+    nsfplay_pending_quality_update = 0;
     nsfPlayer=new xgm::NSFPlayer();
     
     nsfPlayerConfig=new xgm::NSFPlayerConfig();
@@ -16491,6 +16518,7 @@ extern bool icloud_available;
 }
 
 -(int) playNextSub{
+    if (mdzExportActive) return -1;
     if (mod_subsongs<=1) return -1;
     //moveToNextSubSong=1;
     
@@ -17249,6 +17277,7 @@ extern bool icloud_available;
         [self mmp_HCClose];
     }
     if (mPlayType==MMP_NSFPLAY) {
+        nsfplay_pending_quality_update = 0;
         if (nsfPlayer) delete nsfPlayer;
         nsfPlayer=NULL;
         if (nsfPlayerConfig) delete nsfPlayerConfig;
@@ -17554,12 +17583,18 @@ extern bool icloud_available;
         if (src_state) src_delete(src_state);
         src_state=NULL;
     }
+    mPlayType=0;
+    numChannels=0;
+    m_genNumVoicesChannels=0;
 }
 
 -(bool) isPaused {
     return (bGlobalAudioPause?true:false);
 }
 -(void) Pause:(BOOL) paused {
+    if (mdzExportActive) {
+        return;
+    }
     bGlobalAudioPause=(paused?1:0);
     //if (paused) [self iPhoneDrv_PlayStop];
     //else [self iPhoneDrv_PlayStart];
@@ -17898,6 +17933,127 @@ extern bool icloud_available;
     //if ([self isEndReached]) return FALSE;
     //else return TRUE;
 }
+
+-(int) getPlaybackSampleRate {
+    return (int)PLAYBACK_FREQ;
+}
+
+-(void)mdzExportConsumePlayBuffer {
+    char flag = buffer_ana_flag[buffer_ana_play_ofs];
+    if (!flag) return;
+    
+    if (mNeedSeek != 0) {
+        mdzExportSawSeek = 1;
+    }
+    if (flag & 2) {
+        mNeedSeek = 0;
+        bGlobalSeekProgress = 0;
+        mdzExportSkipUntilSeek = 0;
+    } else if (mdzExportSkipUntilSeek && mdzExportSawSeek && mNeedSeek == 0) {
+        mdzExportSkipUntilSeek = 0;
+    }
+    
+    if (!mdzExportSkipUntilSeek && mdzExportPCM && mdzExportFramesWritten < mdzExportFramesTarget) {
+        [mdzExportPCM appendBytes:buffer_ana[buffer_ana_play_ofs] length:(NSUInteger)(SOUND_BUFFER_SIZE_SAMPLE * 2 * 2)];
+        mdzExportFramesWritten += SOUND_BUFFER_SIZE_SAMPLE;
+        if (mdzExportFramesWritten >= mdzExportFramesTarget) {
+            mdzExportActive = 0;
+        }
+    }
+    
+    buffer_ana_flag[buffer_ana_play_ofs] = 0;
+    buffer_ana_play_ofs++;
+    if (buffer_ana_play_ofs == SOUND_BUFFER_NB) buffer_ana_play_ofs = 0;
+
+    // One playthrough of the current subsong is enough.
+    if (flag & 4) {
+        mdzExportActive = 0;
+    }
+}
+
+-(void)mdzExportDrainLoop {
+    @autoreleasepool {
+        mdzExportDrainRunning = 1;
+        NSDate *started = [NSDate date];
+        while (mdzExportActive && !mdzExportCancel) {
+            if (mNeedSeek != 0) {
+                mdzExportSawSeek = 1;
+            }
+            int did = 0;
+            while (mdzExportActive && !mdzExportCancel && buffer_ana_flag[buffer_ana_play_ofs]) {
+                [self mdzExportConsumePlayBuffer];
+                did = 1;
+            }
+            if (mdzExportSkipUntilSeek && mdzExportSawSeek && [[NSDate date] timeIntervalSinceDate:started] > 2.0) {
+                mdzExportSkipUntilSeek = 0;
+            }
+            if (bGlobalAudioPause == 2 && !buffer_ana_flag[buffer_ana_play_ofs]) {
+                mdzExportActive = 0;
+                break;
+            }
+            if (mdzExportFramesWritten >= mdzExportFramesTarget) {
+                mdzExportActive = 0;
+                break;
+            }
+            if (!did) {
+                [NSThread sleepForTimeInterval:DEFAULT_WAIT_TIME_MS];
+            }
+        }
+        mdzExportActive = 0;
+        mdzExportDrainRunning = 0;
+    }
+}
+
+-(BOOL) startWavExport:(int64_t)durationMs {
+    if (mdzExportActive) return NO;
+    if (durationMs < 200) durationMs = 200;
+    int64_t rate = PLAYBACK_FREQ > 0 ? PLAYBACK_FREQ : DEFAULT_PLAYBACK_FREQ;
+    mdzExportCancel = 0;
+    mdzExportSawSeek = 0;
+    mdzExportSkipUntilSeek = 1;
+    mdzExportFramesWritten = 0;
+    mdzExportTimeFreezeMs = [self getCurrentTime];
+    mdzExportFramesTarget = durationMs * rate / 1000;
+    if (mdzExportFramesTarget < SOUND_BUFFER_SIZE_SAMPLE) {
+        mdzExportFramesTarget = SOUND_BUFFER_SIZE_SAMPLE;
+    }
+    mdzExportPCM = [NSMutableData dataWithCapacity:(NSUInteger)(mdzExportFramesTarget * 4)];
+    mdzExportDrainRunning = 1;
+    mdzExportActive = 1;
+    [NSThread detachNewThreadSelector:@selector(mdzExportDrainLoop) toTarget:self withObject:nil];
+    return YES;
+}
+
+-(void) cancelWavExport {
+    mdzExportCancel = 1;
+    mdzExportActive = 0;
+}
+
+-(BOOL) isWavExporting {
+    return (mdzExportActive || mdzExportDrainRunning) ? YES : NO;
+}
+
+-(float) wavExportProgress {
+    if (mdzExportFramesTarget <= 0) return 0;
+    float p = (float)mdzExportFramesWritten / (float)mdzExportFramesTarget;
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+    return p;
+}
+
+-(NSData *)finishWavExportPCM {
+    mdzExportActive = 0;
+    int spins = 0;
+    while (mdzExportDrainRunning && spins < 2000) {
+        [NSThread sleepForTimeInterval:DEFAULT_WAIT_TIME_MS];
+        spins++;
+    }
+    NSData *out = mdzExportPCM;
+    mdzExportPCM = nil;
+    mdzExportFramesWritten = 0;
+    mdzExportFramesTarget = 0;
+    return out;
+}
 -(int) isSeeking {
     if (bGlobalAudioPause) return 0;
     return bGlobalSeekProgress;
@@ -18004,7 +18160,7 @@ extern bool icloud_available;
 ///////////////////////////
 
 -(void) optNSFPLAY_UpdateParam {
-    if (nsfPlayerConfig) {
+    if (nsfPlayerConfig && nsfPlayer) {
         (*nsfPlayerConfig)["LPF"]=settings[NSFPLAY_LowPass_Filter_Strength].detail.mdz_slider.slider_value;
         (*nsfPlayerConfig)["HPF"]=settings[NSFPLAY_HighPass_Filter_Strength].detail.mdz_slider.slider_value;
         
@@ -18046,6 +18202,7 @@ extern bool icloud_available;
         (*nsfPlayerConfig)["VRC7_OPTION0"]=settings[NSFPLAY_VRC7_OPTION0].detail.mdz_boolswitch.switch_value;
         
         nsfPlayer->Notify(-1);
+        nsfplay_pending_quality_update = 1;
     }
 }
 
@@ -18600,8 +18757,11 @@ extern "C" void adjust_amplification(void);
         case MMP_FUR:
         case MMP_NEZ:
             return [NSString stringWithFormat:@"%s",modizVoicesName[channel]];
-        case MMP_ZXTUNE:
-            return [NSString stringWithFormat:@"%s",mdz_zxtune->get_channel_name(channel)];
+        case MMP_ZXTUNE: {
+            if (!mdz_zxtune) return [NSString stringWithFormat:@"%d",channel+1];
+            const char *name = mdz_zxtune->get_channel_name(channel);
+            return name ? [NSString stringWithFormat:@"%s",name] : [NSString stringWithFormat:@"%d",channel+1];
+        }
         case MMP_NCSF:
         case MMP_2SF:
             return [NSString stringWithFormat:@"NDS %d",channel+1];
@@ -18615,6 +18775,7 @@ extern "C" void adjust_amplification(void);
             if (pixel_organya_mode) {
                 return [NSString stringWithFormat:@"Organya %d",channel+1];
             } else {
+                if (!pixel_pxtn) return [NSString stringWithFormat:@"#%d",channel+1];
                 const pxtnUnit *unit=pixel_pxtn->Unit_Get(channel);
                 if (unit) {
                     const char *name=unit->get_name_buf(NULL);
@@ -18639,12 +18800,15 @@ extern "C" void adjust_amplification(void);
             }
             return @"";
         case MMP_OPENMPT: {
+            if (!ompt_mod) return [NSString stringWithFormat:@"OMPT %d",channel+1];
             NSString *result;
-            char *strTmp=(char*)openmpt_module_get_channel_name(openmpt_module_ext_get_module(ompt_mod),channel);
+            const char *strTmp=openmpt_module_get_channel_name(openmpt_module_ext_get_module(ompt_mod),channel);
             if (strTmp&&strTmp[0]) {
-                result=[NSString stringWithFormat:@"%s %d",channel+1,strTmp];
-                free(strTmp);
-            } else result=[NSString stringWithFormat:@"OMPT %d",channel+1];
+                result=[NSString stringWithFormat:@"%s %d",strTmp,channel+1];
+            } else {
+                result=[NSString stringWithFormat:@"OMPT %d",channel+1];
+            }
+            if (strTmp) openmpt_free_string(strTmp);
             return result;
         }
         case MMP_EUP:
@@ -18658,6 +18822,7 @@ extern "C" void adjust_amplification(void);
         case MMP_XMP:
             return [NSString stringWithFormat:@"XMP %d",channel+1];
         case MMP_HVL:
+            if (!hvl_song) return [NSString stringWithFormat:@"HVL %d",channel+1];
             if (hvl_song->ht_ModType) return [NSString stringWithFormat:@"HVL %d",channel+1];
             return [NSString stringWithFormat:@"AHX %d",channel+1];
         case MMP_MDXPDX:
@@ -18688,8 +18853,13 @@ extern "C" void adjust_amplification(void);
             return [NSString stringWithFormat:@"AY#%d %c",channel/3,(channel%3)+'A'];
         case MMP_ASAP:
             return [NSString stringWithFormat:@"POKEY#%d %d",channel/4+1,(channel&3)+1];
-        case MMP_GME:
-            return [NSString stringWithFormat:@"%s",gme_voice_name(gme_emu,channel)];
+        case MMP_GME: {
+            if (!gme_emu || (int)channel >= gme_voice_count(gme_emu)) {
+                return [NSString stringWithFormat:@"Voice %d",channel+1];
+            }
+            const char *vname = gme_voice_name(gme_emu,channel);
+            return (vname && vname[0]) ? [NSString stringWithFormat:@"%s",vname] : [NSString stringWithFormat:@"Voice %d",channel+1];
+        }
         case MMP_WEBSID:
             if (onlyMidi) return [NSString stringWithFormat:@"SID#%d %d",channel/3+1,(channel%3)+1];
             return [NSString stringWithFormat:@"SID#%d %d",channel/4+1,(channel%4)+1];
@@ -18780,8 +18950,11 @@ extern "C" void adjust_amplification(void);
         case MMP_FUR:
         case MMP_NEZ:
             return [NSString stringWithFormat:@"%s",modizChipsetName[systemIdx]];
-        case MMP_ZXTUNE:
-            return [NSString stringWithFormat:@"%s",mdz_zxtune->get_system_name()];
+        case MMP_ZXTUNE: {
+            if (!mdz_zxtune) return @"";
+            const char *sysName = mdz_zxtune->get_system_name();
+            return sysName ? [NSString stringWithFormat:@"%s",sysName] : @"";
+        }
         case MMP_2SF:
         case MMP_NCSF:
             return @"NDS";
@@ -18812,6 +18985,7 @@ extern "C" void adjust_amplification(void);
         case MMP_OPENMPT:
             return @"OMPT";
         case MMP_HVL:
+            if (!hvl_song) return @"HVL";
             if (hvl_song->ht_ModType) return @"HVL";
             else return @"AHX";
         case MMP_MDXPDX:
@@ -19283,9 +19457,11 @@ extern "C" void adjust_amplification(void);
         }
             break;
         case MMP_GBS:
+            if (!gbs) break;
             gbs_toggle_setmute(gbs,channel,!active); //YOYOFR
             break;
         case MMP_NSFPLAY: {
+            if (!nsfPlayer || !nsfPlayerConfig) break;
             int chipIdx=[self getSystemForVoice:channel];
             int voiceIdx=channel-modizChipsetStartVoice[chipIdx];
             int current_mask=(*nsfPlayerConfig)["MASK"];
@@ -19348,6 +19524,7 @@ extern "C" void adjust_amplification(void);
             s_coreSwan->pSetChannelMuting(new_mutemask);
             break;
         case MMP_NCSF:
+            if (!xSFPlayer) break;
             xSFPlayer->MuteChannels(channel,active);
             break;
         case MMP_PIXEL:
@@ -19355,6 +19532,7 @@ extern "C" void adjust_amplification(void);
                 if (!active) organya_mute_mask|=1<<channel;
                 else organya_mute_mask&=~1<<channel;
             } else {
+                if (!pixel_pxtn) break;
                 if (!active) pixel_pxtn->mute_mask|=1<<channel;
                 else pixel_pxtn->mute_mask&=~1<<channel;
             }
@@ -19402,12 +19580,15 @@ extern "C" void adjust_amplification(void);
             break;
         }
         case MMP_OPENMPT:
+            if (!ompt_mod || !ompt_mod_interactive) break;
             ompt_mod_interactive->set_channel_mute_status(ompt_mod,channel,!active);
             break;
         case MMP_XMP:
+            if (!xmp_ctx) break;
             xmp_channel_mute(xmp_ctx,channel,!active);
             break;
         case MMP_GME:{
+            if (!gme_emu) break;
             //if some voices are muted, deactive silence detection as it could end current song
             bool isAnyVoicesMuted=false;
             for (int i=0;i<numChannels;i++) {
@@ -19439,6 +19620,7 @@ extern "C" void adjust_amplification(void);
                 active=m_voicesStatus[channel];
             }
             if (mPlayType==MMP_SIDPLAY) {
+                if (!mSidEmuEngine) break;
                 mSidEmuEngine->mute(system_idx,sid_channel,(active?0:1));   //(unsigned int sidNum,
                 //if ((channel%4)<3) mSidEmuEngine->mute(channel/4,channel%4,(active?0:1));   //(unsigned int sidNum, unsigned int voice, bool enable);
             }
@@ -19455,16 +19637,19 @@ extern "C" void adjust_amplification(void);
             break;
         }
         case MMP_FUR: {
+            if (!furPlayer) break;
             furPlayer->setMute(channel, (active?0:1));
             break;
         }
         case MMP_ASAP: {
+            if (!asap) break;
             int mask=0;
             for (int i=0;i<numChannels;i++) if (m_voicesStatus[i]==0) mask|=1<<i;
             ASAP_MutePokeyChannels(asap,mask);
             break;
         }
         case MMP_VGMPLAY:{
+            if (!vgm_plrEngine) break;
             int idx=0;
             int mask=0;
             OSMutex_Lock(vgm_renderMtx);

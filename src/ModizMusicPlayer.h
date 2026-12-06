@@ -111,6 +111,8 @@ extern "C" {
 
 @class DetailViewControllerIphone;
 
+extern int64_t PLAYBACK_FREQ;
+
 @interface ModizMusicPlayer : NSObject {
     DetailViewControllerIphone *detailViewControllerIphone;
 	//General infos
@@ -458,5 +460,12 @@ extern "C" {
 -(int64_t) getCurrentSamplesPos;
 
 -(int) getBufferPlayAnaIdxDiff;
+
+-(int) getPlaybackSampleRate;
+-(BOOL) startWavExport:(int64_t)durationMs;
+-(void) cancelWavExport;
+-(BOOL) isWavExporting;
+-(float) wavExportProgress;
+-(NSData *)finishWavExportPCM;
 
 @end

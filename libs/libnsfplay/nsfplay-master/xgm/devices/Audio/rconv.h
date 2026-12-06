@@ -19,12 +19,20 @@ class NES_MMC5;
 class RateConverter : public IRenderable
 {
 protected:
+	static const int FILTER_HALF_SAMPLES = 8;
+	static const int MAX_MULT = 63;
+	static const int MAX_HALF_TAPS = FILTER_HALF_SAMPLES * MAX_MULT; // 504
+	static const int RING_SIZE = 2048; // power of 2, > 2 * MAX_HALF_TAPS + MAX_MULT
+	static const int RING_MASK = RING_SIZE - 1;
+
 	IRenderable * target;
 	double clock ,rate;
 	int mult;
-	INT32  tap[2][128];
-	double hr[128]; // H(z)
-	INT64  hri[128];
+	int half_len;
+	int write_pos;
+	INT32  tap[2][RING_SIZE];
+	double hr[MAX_HALF_TAPS + 1]; // H(z)
+	INT64  hri[MAX_HALF_TAPS + 1];
 	UINT32 clocks; // render clocks pending Tick
 	NES_CPU* cpu;
 	NES_DMC* dmc;
@@ -40,6 +48,7 @@ public:
 	virtual ~ RateConverter ();
 	void Attach (IRenderable * t);
 	void Reset ();
+	void Configure ();
 	void SetClock (double clock);
 	void SetRate (double rate);
 	virtual void Tick (UINT32 clocks_); // ticks get executed during Render
